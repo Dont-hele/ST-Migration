@@ -53,10 +53,22 @@ function flight(panel,target,body){
  settings.append(make('summary','','悬浮小候鸟 · 仅此浏览器'));
  body.append(settings);document.body.append(bird,notice);
  let drag,skip=false,floating=false,label='';
+ // Yield the floating shortcut while the user interacts with this panel.
+ let inView=false;
+ if(typeof IntersectionObserver==='function'){
+  const visibility=new IntersectionObserver(entries=>{
+   inView=entries[entries.length-1].isIntersecting;place();
+  });
+  visibility.observe(body);
+  panel.ontoggle=()=>{
+   if(floating&&!panel.open)toggle();
+   place();
+  };
+ }
  function place(){
   const w=Math.max(0,innerWidth-cfg.size-16),h=Math.max(0,innerHeight-cfg.size-16);
   Object.assign(bird.style,{width:cfg.size+'px',height:cfg.size+'px',opacity:cfg.alpha/100,left:(8+cfg.x*w)+'px',top:(8+cfg.y*h)+'px'});
-  bird.hidden=!cfg.show||(!label&&cfg.idle);
+  bird.hidden=!cfg.show||floating||(panel.open&&inView)||(!label&&cfg.idle);
   notice.hidden=!label||!cfg.notice;
  }
  function prefs(){
@@ -73,7 +85,7 @@ function flight(panel,target,body){
  function toggle(){
   floating=!floating;close.hidden=!floating;
   panel.classList.toggle('mg-float',floating);
-  (floating?document.body:target).append(panel);panel.open=floating;
+  (floating?document.body:target).append(panel);panel.open=floating;place();
  }
  panel.append(close);close.onclick=toggle;
  bird.onpointerdown=e=>{
@@ -136,7 +148,7 @@ function mount(){
  if(!target||document.getElementById('migration-a1'))return;
  const panel=make('details');panel.id='migration-a1';
  const head=make('summary','','迁徙 · Migration');
- head.append(make('small','','ALPHA 3'));
+ head.append(make('small','','ALPHA 3.1'));
  const body=make('div','mg-body'),hint=make('div','mg-note','扫描只读。登记、保存范围和快照均需手动操作，仅保存在本机。');
  const show=flight(panel,target,body);show();
  const action=make('button','','开始扫描'),save=make('button','mg-save','导出报告'),bar=make('div','mg-bar');
@@ -226,7 +238,8 @@ function mount(){
   for(const f of opts){
    const line=make('label','mg-check'),box=make('input');box.type='checkbox';box.checked=keys.has(f.key);
    box.onchange=()=>{if(box.checked)keys.add(f.key);else keys.delete(f.key);update();};
-   line.append(box,make('span','',f.key),make('span','',fmt(f.bytes)));choices.append(line);
+   const slot=make('span','mg-switch');slot.append(box);
+   line.append(slot,make('span','mg-path',f.key),make('span','mg-size',fmt(f.bytes)));choices.append(line);
   }
   scope.append(choices,make('div','mg-note','未开放的目录不参与快照，含根目录设置及凭据、数据库、缓存、备份、扩展和未知目录。指纹按文件内容计算，不会去重删除。'));
   update();
