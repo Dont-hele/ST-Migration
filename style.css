@@ -1,0 +1,16 @@
+#migration-a1{margin:8px 0;border:1px solid #81ada763;border-radius:13px;background:linear-gradient(140deg,#7fada71a,transparent 200px);color:inherit;overflow-wrap:anywhere;font-size:14px}
+#migration-a1 summary{cursor:pointer;font-weight:600;line-height:1.5;padding:12px;list-style:inside disclosure-closed}
+#migration-a1[open]>summary,#migration-a1 details[open]>summary{list-style-type:disclosure-open}
+#migration-a1 small{float:right;font:600 10px/20px system-ui;letter-spacing:1px;background:#71aba52b;border-radius:6px;padding:0 6px}
+#migration-a1 .mg-body{padding:0 12px 12px}
+#migration-a1 .mg-note{font-size:12px;line-height:1.65;opacity:.82}
+#migration-a1 .mg-bar,#migration-a1 .mg-row,#migration-a1 .mg-metrics{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;flex-wrap:wrap}
+#migration-a1 button{margin:0;cursor:pointer;flex:1;background:#b5e1d8;color:#133d37;font-weight:600;line-height:1.5;font-family:inherit;font-size:14px;padding:9px 4px;border-radius:9px;border:1px solid #81ada777;text-shadow:none;min-height:42px}
+#migration-a1 .mg-save{color:inherit;background:transparent}
+#migration-a1 button:disabled{opacity:.5;cursor:default}
+#migration-a1 strong{font-size:24px;letter-spacing:-.5px}
+#migration-a1 .mg-warn{margin:7px 0;background:#d2a74e14;border-left:2px solid #d2a74e;padding:5px 8px;font-size:13px;line-height:1.55}
+#migration-a1 .mg-group{border-top:1px solid #81ada745;margin:6px 0}
+#migration-a1 .mg-group summary{padding:9px 0}
+#migration-a1 .mg-row{font-size:13px;padding:5px 0;font-variant-numeric:tabular-nums}
+#migration-a1 .mg-row span:last-child{opacity:.83;margin-left:auto}
