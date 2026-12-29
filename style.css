@@ -14,3 +14,10 @@
 #migration-a1 .mg-group summary{padding:9px 0}
 #migration-a1 .mg-row{font-size:13px;padding:5px 0;font-variant-numeric:tabular-nums}
 #migration-a1 .mg-row span:last-child{opacity:.83;margin-left:auto}
+#migration-a1 .mg-group button{width:100%;margin:6px 0}
+#migration-a1 .mg-name,#migration-a1 .mg-file{box-sizing:border-box;max-width:100%;width:100%;border:1px solid #81ada764;color:inherit;background:transparent;margin:6px 0;border-radius:8px;padding:9px}
+#migration-a1 .mg-check{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:5px;align-items:center;min-height:36px;font-size:13px;cursor:pointer}
+#migration-a1 .mg-check input{accent-color:#5b9f94;width:17px;height:17px;margin:0}
+#migration-a1 .mg-choices{max-height:260px;overflow:auto;padding:0 5px}
+#migration-a1 .mg-summary{border-radius:9px;font-weight:600;background:#71aba525;padding:10px;margin-bottom:5px}
+#migration-a1 .mg-snap{border-top:1px solid #81ada745;padding-top:9px;margin-top:10px}
