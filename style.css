@@ -21,3 +21,18 @@
 #migration-a1 .mg-choices{max-height:260px;overflow:auto;padding:0 5px}
 #migration-a1 .mg-summary{border-radius:9px;font-weight:600;background:#71aba525;padding:10px;margin-bottom:5px}
 #migration-a1 .mg-snap{border-top:1px solid #81ada745;padding-top:9px;margin-top:10px}
+#migration-a1 [hidden],.mg-bird[hidden],.mg-flight[hidden]{display:none!important}
+#migration-a1 .mg-pref{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px}
+#migration-a1 .mg-pref input{max-width:58%;accent-color:#69a69c}
+#migration-a1 .mg-pref input[type=checkbox]{width:18px;height:18px}
+#migration-a1 .mg-note:empty{display:none}
+#migration-a1 code{white-space:normal;word-break:break-all;user-select:all}
+#migration-a1.mg-float{position:fixed;z-index:100010;right:3vw;top:7dvh;max-height:84dvh;width:min(94vw,430px);overflow:auto;overscroll-behavior:contain;background:var(--SmartThemeBlurTintColor,#1d3036);backdrop-filter:blur(24px);color:var(--SmartThemeBodyColor,#e8f7f3);box-shadow:0 12px 60px #0005}
+#migration-a1 .mg-close{position:sticky;bottom:6px;margin:6px;width:calc(100% - 12px)}
+.mg-bird{position:fixed;z-index:100011;display:grid;place-items:center;border-radius:50%;padding:3px;border:0;box-sizing:border-box;background:conic-gradient(#f4d89e var(--mg-arc),#86a9ab88 0);color:#ecfffd;box-shadow:0 3px 15px #10253244;touch-action:none;user-select:none;cursor:grab}
+.mg-bird svg{width:100%;height:100%;pointer-events:none;border-radius:50%;background:linear-gradient(140deg,#547d83,#172c42)}
+.mg-bird.mg-busy svg{animation:mg-breathe 1.8s ease-in-out infinite alternate}
+@keyframes mg-breathe{to{filter:brightness(1.55);box-shadow:0 0 18px #abfff3aa}}
+.mg-flight{position:fixed;pointer-events:none!important;user-select:none;top:50%;left:50%;transform:translate(-50%,-50%);z-index:100012;width:max-content;max-width:90vw;text-align:center;white-space:pre-line;font:500 14px/1.7 system-ui;color:#d5eeeb;background:#142d39eb;border:1px solid #8fbebd80;border-radius:23px;padding:24px 32px;box-shadow:0 12px 45px #08142744}
+.mg-flight::first-line{font-size:clamp(23px,4vw,38px);font-weight:700;color:#fff}
+@media(prefers-reduced-motion:reduce){.mg-bird.mg-busy svg{animation:none}}
