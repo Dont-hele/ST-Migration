@@ -9,7 +9,7 @@ const make=(tag,cls='',txt='')=>{
 };
 const fmt=n=>{let i=0;while(n>=1024&&i<3){i++;n/=1024;}return Number(n.toFixed(2))+' '+['B','KiB','MiB','GiB'][i];};
 function publicReport({format,nest,at,host,folders,addons,issues}){
- return {format,nest,at,host,folders,addons:addons.map(({code,dirty,...a})=>a),issues};
+ return {format,nest,at,host,folders,addons:addons.map(({code,dirty,entries,...a})=>a),issues};
 }
 function compare(a,b){
  const valid=s=>typeof s==='string'&&s.length<=512;
@@ -45,7 +45,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.6.2';
+const version='0.1.0-alpha.6.3';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -756,7 +756,7 @@ function mount(){
    const startup=select5(m,[['ask','启动检查并询问'],['manual','仅手动检查'],['auto','已授权设备 · 无冲突自动增量']]);
    startup.value=cfg.start||'ask';startup.onchange=()=>{cfg.start=startup.value;persist();};
    m.append(note('启动检查需要打开酒馆自动扫描并解锁仓库。自动增量只使用手动迁徙成功的来源和范围。'));
-   if(!r.alpha62){m.append(note('请更新归巢至 Alpha 6.2 并重启后再比较航标。'));return;}
+   if(!r.alpha63){m.append(note('请更新归巢至 Alpha 6.3 并重启后再比较航标。'));return;}
    m.append(note('齐羽 · 同名扩展的仓库来源不同时'));
    const policy=select5(m,[['keep','保留各端来源 · 版本与内容一致即可'],['match','统一为基准设备的来源'],['ask','逐项询问']]);
    policy.value=cfg.policy||'keep';
@@ -789,6 +789,21 @@ function mount(){
        const counts={};for(const x of plan.changes)counts[x.type]=(counts[x.type]||0)+1;
        output.append(note('本机 '+al.local+' ← '+al.remote+' · 扩展差异 '+al.diff.length+' 项'),
         make('b','',Object.entries(counts).map(([k,v])=>k+' '+v).join(' · ')||'文件一致'));
+       if(al.legacy){
+        output.append(note('航标使用不同版本的指纹。请两端更新至 Alpha 6.3，来源端重新扫描并创建、上传新航标。'));
+        return false;
+       }
+       if(al.diagnostics?.length){
+        const files=group('扩展文件差异 · '+al.diagnostics.length+' 个扩展',false,output);
+        files.append(note('仅换行不同不会阻止迁徙。文件按本机与基准设备对比，每个扩展最多展示 100 项。'));
+        const labels={format:'仅换行不同',content:'内容不同',local:'本机独有',remote:'基准独有'};
+        for(const item of al.diagnostics){
+         const summary=Object.entries(item.counts).filter(([,v])=>v).map(([k,v])=>labels[k]+' '+v).join(' · ');
+         const section=group(item.id+' · '+(summary||'部分明细'),false,files);
+         if(item.partial)section.append(note('明细已截断，仅展示可确认的差异。整包指纹仍覆盖完整扫描范围。'));
+         for(const row of item.files)section.append(note(labels[row.kind]+' · '+row.file));
+        }
+       }
        if(al.sources?.length){
         const src=group('仓库来源差异 · '+al.sources.length,true,output);
         for(const v of al.sources){
