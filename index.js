@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.5.1';
+const version='0.1.0-alpha.5.2';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -533,6 +533,14 @@ function mount(){
   const cloudHome=sections[6].content,cloudLine=note('云端 · 未连接'),cloudDetail=note(''),cloudRows=make('div');
   let drive={},cloudBusy=false,historyGeneration=0,armed=false;
   const pause5=n=>new Promise(resolve=>setTimeout(resolve,n));
+  let holdBtn,resumeBtn,retryBtn;
+  function transferLabel(c){
+   const progress=c.total?Math.min(99.9,Math.floor(1000*c.done/c.total)/10)+'% · '+c.done+'/'+c.total:'正在核对云端文件';
+   const eta=c.eta?c.eta>=60?Math.ceil(c.eta/60)+' 分钟':c.eta+' 秒':'估算中';
+   const prefix=c.paused?'正在暂停':c.phase==='index'?'索引校验':'上传校验';
+   return prefix+' · '+progress+(c.reused?' · 已复用 '+c.reused+' 块':'')+
+    (c.phase==='transfer'&&c.rate?' · '+fmt(c.rate)+'/秒 · 剩余约 '+eta:'');
+  }
   function presentCloud(c){
    if(!c)return;
    if(session&&c.devices?.length){
@@ -544,7 +552,13 @@ function mount(){
     }catch{}
    }
    const prev=drive;drive={...drive,...c,active:!!c.active,error:c.error||'',enabled:!!c.enabled};
-   const msg=c.active?'上传校验 '+c.done+'/'+c.total:c.error||(!c.enabled?(drive.connected?'已连接 · 备份未启动':'未连接'):
+   if(holdBtn){
+    holdBtn.hidden=!c.enabled||!!c.paused;
+    resumeBtn.hidden=!c.enabled||!c.paused||!!c.active;
+    retryBtn.hidden=!c.enabled||!c.error||c.paused||c.active;
+   }
+   const error=c.error?c.error+(c.retryIn?' · '+c.retryIn+' 秒后重试':c.mode==='manual'?' · 请手动重试':''):'';
+   const msg=c.active?transferLabel(c):c.paused?'已暂停 · 待上传 '+c.pending+' 项':error||(!c.enabled?(drive.connected?'已连接 · 备份未启动':'未连接'):
     '待上传 '+c.pending+' 项 · '+fmt(c.bytes)+(c.at?' · 最近校验 '+new Date(c.at).toLocaleString():' · 尚未上传')+(c.approval?' · '+c.approval+' 项待确认删除':''));
    cloudLine.textContent='Google Drive · '+msg;cloudDetail.textContent=msg;
    cloudLine.className=cloudDetail.className=c.error||c.pending?'mg-warn':'mg-note';
@@ -552,7 +566,7 @@ function mount(){
     show('上传云端',c.total?c.done/c.total:null,2,true);cloudBusy=true;
    }else if(!foreground&&(cloudBusy||c.at&&prev.at&&prev.at!==c.at||c.error&&c.error!==prev.error)){
     cloudBusy=false;
-    if(c.enabled){
+    if(c.enabled&&!c.paused){
      show(c.error?'等待补传':'云端已校验',1,c.error?6:5,true);
      if(c.error?show.cfg().failure:show.cfg().success)notify(c.error||'云端备份校验通过',c.error?'error':'success');
     }else show();
@@ -585,12 +599,13 @@ function mount(){
      checkSession();
      if(mode==='full'&&state.cloudConfigured){
       const current=await call('driveStatus');
+      if(current.paused)throw Error('云端上传已暂停，请先继续或仅保存到本地');
       if(!current.enabled)throw Error('请重新连接云端并解锁');
       if(!current.active)await call('cloudPush');
       for(let n=0;n<960;n++){
        await pause5(600);checkSession();
        const {cloud:c}=await api('progress',{watch42:true});presentCloud(c);
-       if(!c?.enabled||c.error)throw Error('尚未确认云端备份');
+       if(!c?.enabled||c.paused||c.error)throw Error('尚未确认云端备份');
        if(!c.active&&!c.pending&&c.at)break;
        if(n===959||!c.active&&c.pending)throw Error('仍有待上传的变化');
       }
@@ -629,7 +644,7 @@ function mount(){
     const c=await api('vault',{op:'driveStatus'});presentCloud(c);
     standard.disabled=!c.standard||r.host.platform==='android';standard.textContent=standard.disabled?'统一授权 · 暂不可用，请使用个人配置':'统一授权 · 电脑端';
     if(c.connected)link.hidden=true;
-    if(c.enabled){mode.value=c.mode;interval.value=String(c.minutes);policy.value=c.policy;days.value=c.days;}
+    if(c.enabled){speed.value=c.speed||'balanced';mode.value=c.mode;interval.value=String(c.minutes);policy.value=c.policy;days.value=c.days;}
    };
    button(authBox,'刷新云端状态',refresh);
    button(authBox,'断开本机授权',async()=>{
@@ -639,6 +654,15 @@ function mount(){
    const prefs5=group('上传与删除策略',false,cloudHome);
    prefs5.append(note('仅上传本仓库洄游历史。首次开启包含已有历史。智能模式静置 30 秒上传，连续编辑最长等 5 分钟，锁定和珍藏优先。'));
    const mode=select5(prefs5,[['smart','智能上传'],['instant','实时上传'],['interval','定时上传'],['manual','仅手动']]);
+   const speed=select5(prefs5,[['balanced','均衡 · 4 路（默认）'],['eco','节流 · 1 路，包间稍候'],['fast','极速 · 8 路']]);
+   speed.setAttribute('aria-label','上传速度');speed.hidden=!r.cloud52;
+   if(r.cloud52){
+    prefs5.append(note('首次启用时一起保存。已启用可单独切换速度，正在传输的包会先完成。'));
+    button(prefs5,'应用上传速度',async()=>{
+     presentCloud(await call('cloudControl',{command:'speed',speed:speed.value}));
+     return '已保存上传速度';
+    });
+   }else prefs5.append(note('更新归巢至 Alpha 5.2 并重启酒馆后可使用合包、调速和暂停。'));
    const interval=select5(prefs5,[15,1,5,30,60].map(n=>[String(n),'定时 · '+n+' 分钟']));
    const policy=select5(prefs5,[['trash','本机删除后移入云端回收站'],['keep','保留云端历史'],['confirm','确认后同步删除']]);
    prefs5.append(note('回收站保留天数（1–3650）。保护中的版本会保留。过期清理在上传时执行。'));
@@ -646,13 +670,25 @@ function mount(){
    button(prefs5,'启用并保存云端备份',async()=>{
     if(!session)return '请先解锁加密仓库';
     if(!await ask('将本仓库洄游历史、设备和扩展清单加密上传至已授权的 Google Drive？请先确认密码足够强且恢复码已妥善保存。'))return;
-    presentCloud(await call('cloudSettings',{enabled:true,mode:mode.value,minutes:+interval.value,policy:policy.value,days:+days.value}));
+    presentCloud(await call('cloudSettings',{enabled:true,speed:speed.value,mode:mode.value,minutes:+interval.value,policy:policy.value,days:+days.value}));
     return '已启用，首次可点击立即上传';
    });
    button(prefs5,'停用本仓库云备份',async()=>{
     if(!await ask('停止上传并解除待传项的本地清理保护？'))return;
     presentCloud(await call('cloudSettings',{enabled:false}));return '已停用';
    });
+   if(r.cloud52){
+    const command=async command=>{
+     const next=await call('cloudControl',{command});presentCloud(next);void monitor();
+     return command==='pause'?(next.active?'等待当前请求完成后暂停':'上传已暂停'):'正在继续上传';
+    };
+    holdBtn=button(cloudHome,'暂停上传',()=>command('pause'));
+    resumeBtn=button(cloudHome,'继续上传',()=>command('resume'));
+    retryBtn=button(cloudHome,'立即重试上传',async()=>{
+     presentCloud(await call('cloudPush'));void monitor();return '已重新提交上传';
+    });
+    holdBtn.hidden=resumeBtn.hidden=retryBtn.hidden=true;
+   }
    button(cloudHome,'立即上传洄游历史',async()=>{
     presentCloud(await call('cloudPush'));void monitor();return '已提交任务，请查看云端状态';
    });
