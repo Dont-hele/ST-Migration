@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.5';
+const version='0.1.0-alpha.5.1';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -315,7 +315,17 @@ function mount(){
     },tracked?300:650);
    }
    try{
-   const response=await fetch('/api/plugins/nest/'+op,{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({...body,token,id:dev.id})});
+   const retryRead=op==='vault'&&['vaults','timeStatus','timeList','driveStatus'].includes(body.op);
+   const originalSession=retryRead?session:null;
+   let response;
+   for(let attempt=0;;attempt++){
+    response=await fetch('/api/plugins/nest/'+op,{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({...body,token,id:dev.id})});
+    if(!retryRead||response.status!==409||attempt>=12)break;
+    const conflict=await response.json();
+    if(conflict.error!=='已有任务进行中，请稍后再试')throw Error(conflict.error||'读取冲突');
+    await new Promise(resolve=>setTimeout(resolve,420));
+    if(stopped||session!==originalSession)throw Error('仓库连接已变化');
+   }
    if(response.ok&&['export','timeExport'].includes(body.op)){const blob=await response.blob();success=true;return blob;}
    const out=await response.json();if(!response.ok)throw Error(out.error||'请求失败');success=true;skipped=!!out.task42?.skipped;return out;
    }finally{active=false;clearInterval(poll);if(task){
@@ -720,11 +730,23 @@ function mount(){
   const intro=()=>timeHome.replaceChildren(note(r.time4?'请先解锁加密仓库。若开启了锁定后继续保护，归巢会保留后台任务。':'请更新归巢到 Alpha 4 并重启酒馆。'));
   intro();
   overview.append(control('洄游 · 时光机',()=>jump(5,timeHome),'mg-wide'));
-  async function timeline(){
+  async function loadTimeline(){
+   const current=session;
+   if(!current||stopped)return;
+   let stage='读取保护状态';
+   timeHome.replaceChildren(note('正在读取洄游历史…'));
+   try{await timeline(label=>{stage=label;});}
+   catch(e){
+    if(!session||stopped||session!==current)return;
+    timeHome.replaceChildren(make('div','mg-warn','仓库已解锁。洄游加载失败（'+stage+'） · '+String(e.message||'未知错误').slice(0,160)));
+    button(timeHome,'重试加载洄游',loadTimeline);
+   }
+  }
+  async function timeline(stage=()=>{}){
    if(!r.time4||!session)return;
    const state=await call('timeStatus');
    if(!session)return;
-   const o=state.opts;armed=!!(o.history||o.auto||state.cloudConfigured);
+   stage('显示保护设置');const o=state.opts;armed=!!(o.history||o.auto||state.cloudConfigured);
    timeHome.replaceChildren();
    const parts=make('div'),detail=make('div'),list=make('div');
    timeHome.append(note('本机加密历史 · '+state.count+' 项 · '+fmt(state.bytes||0)),
@@ -792,8 +814,8 @@ function mount(){
    const rounds=make('select','text_pole mg-name');parts.append(rounds);
    button(parts,'查看历史',async()=>{round=rounds.value||'';await page(0);});
    async function page(offset){
-    const result=await call('timeList',{query:query.value,offset,star,round,filter:filter.value});
-    detail.replaceChildren();list.replaceChildren(note('共 '+result.total+' 项'));
+    stage('读取历史列表');const result=await call('timeList',{query:query.value,offset,star,round,filter:filter.value});
+    stage('显示历史列表');detail.replaceChildren();list.replaceChildren(note('共 '+result.total+' 项'));
     const all=make('option','','所有历史 · 按时间倒序');all.value='';rounds.replaceChildren(all);
     for(const r of result.rounds){
      const opt=make('option','',new Date(r.at).toLocaleString()+' · '+r.count+' 项');opt.value=r.id;rounds.append(opt);
@@ -882,7 +904,7 @@ function mount(){
     card.replaceChildren();renew();
    }
    render(out.items);await loaded5(minutes,!!(data.ticket||out.ticket));
-   try{await timeline();}catch{intro();timeHome.append(make('div','mg-warn','洄游暂不可用，请检查历史目录和校验状态。'));}
+   await loadTimeline();
    if(out.ticket)try{await credential(local,{box:out.id,ticket:out.ticket,minutes});}
    catch{notify('浏览器无法保存凭据，下次请手动解锁。','warning');}
    return data.ticket?'':op==='new'?'已创建加密仓库':'已解锁仓库';
