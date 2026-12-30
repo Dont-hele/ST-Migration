@@ -45,7 +45,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7.2';
+const version='0.1.0-alpha.7.3';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -767,7 +767,7 @@ function mount(){
     m.append(note((state.undo.pending?'上次任务中断 · ':'最近回退点 · ')+new Date(state.undo.at).toLocaleString()+' · '+state.undo.count+' 项'));
     button(m,'回退上次迁徙',async()=>{
      if(!await ask('撤销上一次迁徙？遇到新编辑会暂停。'))return;
-     await call('timeRollback');await six();return '已回退，请刷新酒馆';
+     await call('timeRollback');relayHead='';relayPlan=null;await six();return '已回退。请刷新酒馆并重新核对接力版本再发布';
     });
    }
    const startup=select5(m,[['ask','启动检查并询问'],['manual','仅手动检查'],['auto','已授权设备 · 无冲突自动增量']]);
@@ -922,7 +922,7 @@ function mount(){
   hooks.push(()=>window.removeEventListener?.('pagehide',leaving));
   function cleanRelay(){
    clearInterval(relayTimer);relayModal?.remove();relayModal=null;
-   relayState=relayPlan=null;relayHead=activePreset='';relayActive=false;stopRelay=false;relayDirty=0;
+   relayState=relayPlan=null;relayHead=activePreset='';relayActive=false;stopRelay=false;relayDirty=0;relayPending=false;
    sections[9].content.replaceChildren(note('解锁加密仓库后管理齐羽。'));
   }
   function markRelay(){if(relayState?.ready&&relayState.settings.live){relayDirty++;setTimeout(()=>void checkRelay(),900);}}
@@ -946,6 +946,7 @@ function mount(){
    const current=session;
    const state=cmd==='status'?await api('vault',{op:'cloudRelay',cmd,box:current.id,handle:current.handle}):await call('cloudRelay',{cmd,head:relayState?.head,...extra});
    if(stopped||session!==current)throw Error('仓库连接已变化');
+   if(cmd!=='status'&&(!state?.joined||!state.member||!state.available))throw Error('本机未加入接力组，操作没有完成，请重新读取');
    relayState=state;
    if(state.settings)activePreset=state.joined?state.settings.preset.name:'';
    relayActive=state.joined;
@@ -966,6 +967,11 @@ function mount(){
     if(!manual||!await ask('云端将移除 '+result.deletion.deleted.length+' 项，请确认。\n'+result.deletion.deleted.slice(0,12).join('\n')))throw Error('删除待人工确认，已停止发布');
     result=await relayCall(cmd,{...options,confirmDelete:result.deletion.signature});
    }
+   if(result.deletion)throw Error('删除范围已变化，请重新确认');
+   if(!result.joined||!result.member||!result.ref?.point||result.applied!==result.ref.point||
+     (cmd==='release'?result.owner!==null:!result.ready)||(!result.unchanged&&result.ref.device!==dev.id))
+    throw Error('没有收到有效的接力确认，请重新读取并核对');
+   relayPending=false;
    if(dirty===relayDirty)relayDirty=0;
    if(cmd==='release'){stopRelay=true;relayLock('本机已结束接力，可以关闭此页面。',[['管理共享配置（保持接力暂停）',()=>{relayLock('');show.open();jump(6,relayPanel);}],['重新进入',()=>{stopRelay=false;return checkRelay(true);}]]);}
    return '接力快照已上传并校验';
@@ -976,6 +982,8 @@ function mount(){
    let box=area.querySelector?.('.mg-review');
    if(!box){box=make('div','mg-review');area.prepend(box);}
    box.replaceChildren(make('h4','','接力需要确认'));
+   if(relayState?.recheck)box.append(note('本机已回退。请核对下列变化后再继续接力。'));
+   if(plan.skipped?.length)box.append(note('旧快照缺少脚本，保留本机内容 · '+plan.skipped.join('、')));
    const al=plan.alignment;
    if(al.blocked){
     box.append(note('请先统一酒馆和已选扩展 · '+al.local+' ↔ '+al.remote));
@@ -1066,6 +1074,7 @@ function mount(){
    try{
     const state=await relayCall(cmd,args);
     if(state.plan){showReview(state.plan);return;}
+    if(!state.received||state.received!==state.applied||state.received!==state.ref?.point)throw Error('未核实接收结果，请重新检查接力');
     relayPlan=null;
     sections[9].content.querySelector?.('.mg-review')?.remove();
     if(state.changed){notify('已接收 '+state.changed+' 项，正在刷新酒馆');window.location.reload();}
@@ -1083,6 +1092,14 @@ function mount(){
     if(x.owner&&x.owner!==dev.id&&!x.waiting.includes(dev.id)&&(force||x.settings.start))x=await relayCall('enter');
     if(x.waiting.length){
      const actions=[['重新检查',()=>checkRelay(true)]];
+     if(x.owner===dev.id&&x.stale?.length){
+      for(const id of x.stale)actions.push(['移除失联等待 · '+id.slice(-8),async()=>{
+       if(!await ask('该设备持续失联至少三分钟。确认它已停止使用酒馆？只移出等待队列，保留组成员及其数据。'))return;
+       const next=await relayCall('dismiss',{expired:[id],confirm:true});
+       if(next.waiting.includes(id))throw Error('等待状态已变，请重新核验');
+       relayLock('');await checkRelay(true);
+      }]);
+     }
      if(x.owner!==dev.id){
       actions.push(['退出本机接力',async()=>{await relayCall('withdraw');stopRelay=true;relayLock('接力已退出，请关闭本页。',[['重新进入',()=>{stopRelay=false;return checkRelay(true);}]])}]);
       if(x.wait>=180000)actions.push(['人工接管',async()=>{
@@ -1124,15 +1141,23 @@ function mount(){
    const current=session,key=relayKey()+':qiyu';
    const info=await call('timeRelayInfo');
    if(session!==current||stopped)return;
-   let pending=null,volatile=false,cloud,relayChoices,refresh;
+   const savedKey=key+':saved';
+   let pending=null,saved=null,volatile=false,cloud,relayChoices,refresh;
+   const validList=v=>v&&[v.addons,v.scripts].every(a=>Array.isArray(a)&&a.every(id=>typeof id==='string'));
    try{
     const stored=JSON.parse(localStorage.getItem(key));
-    if(stored&&[stored.addons,stored.scripts].every(a=>Array.isArray(a)&&a.every(id=>typeof id==='string')))pending=stored;
+    if(validList(stored))pending=stored;
+    const last=JSON.parse(localStorage.getItem(savedKey));
+    if(validList(last))saved=last;
+    if(pending?.saved){saved=pending;localStorage.setItem(savedKey,JSON.stringify(saved));}
    }catch{volatile=true;}
    const summary=note('');
    function persist(value){
     pending=value;
     try{
+     if(value?.saved){
+      localStorage.setItem(savedKey,JSON.stringify(value));saved=value;
+     }
      if(value)localStorage.setItem(key,JSON.stringify(value));
      else localStorage.removeItem(key);
      volatile=false;
@@ -1223,11 +1248,18 @@ function mount(){
     }
     function save(){
      persist({...relayChoices(),saved:true});
+     restore.hidden=!saved;
      notify(volatile?'保存失败，请勿刷新页面':'白名单已保存到本机，尚未提交到云端',volatile?'error':'success');
     }
     area.append(control('保存本机白名单',save,'mg-wide'),control('前往设备接力',()=>jump(6,relayPanel),'mg-wide'));
+    const restore=button(area,'恢复上次保存的本机白名单',async()=>{
+     if(!saved||!await ask('用上次明确保存的本机白名单替换当前勾选？不会修改云端。'))return;
+     persist(saved);render(cloud);
+     return volatile?'已恢复到页面，本机存储不可用':'本机白名单已恢复，尚未提交';
+    });
+    restore.hidden=!saved;
     if(cloud)button(area,'放弃本机更改并使用已读取的配置',async()=>{
-     if(!await ask('清除本机白名单和草稿，使用上次读取的共享选择？'))return;
+     if(!await ask('放弃当前选择并恢复已读取的配置？仍保留上次明确保存的本机白名单。'))return;
      persist(null);render(cloud);
      return volatile?'已切换，本机存储清理失败':'已恢复上次读取的选择';
     });
