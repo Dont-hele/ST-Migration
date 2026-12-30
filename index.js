@@ -45,7 +45,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7';
+const version='0.1.0-alpha.7.1';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -909,7 +909,7 @@ function mount(){
    el.value=choices[0]?.[0]||'';parent.append(el);return el;
   }
   let relayState=null,relayTimer,relayDirty=0,relayPending=false,relayBusy=false,relayPanel,relayMessage,relayPlan,relayModal;
-  let stopRelay=false,relayHead='',relayDraft,relayChoices,activePreset='',relayActive=false;
+  let stopRelay=false,relayHead='',relayDraft,activePreset='',relayActive=false;
   const relayKey=()=>local+':relay7:'+session?.id;
   const leaving=()=>{
    if(!session||!relayState||stopRelay||relayBusy)return;
@@ -1057,7 +1057,24 @@ function mount(){
   }
   async function drawRelay(start,opts){
    const area=sections[9].content;
+   const current=session,key=relayKey()+':qiyu';
    const info=await call('timeRelayInfo');
+   if(session!==current||stopped)return;
+   let pending=null,volatile=false,cloud,relayChoices,refresh;
+   try{
+    const stored=JSON.parse(localStorage.getItem(key));
+    if(stored&&[stored.addons,stored.scripts].every(a=>Array.isArray(a)&&a.every(id=>typeof id==='string')))pending=stored;
+   }catch{volatile=true;}
+   const summary=note('');
+   function persist(value){
+    pending=value;
+    try{
+     if(value)localStorage.setItem(key,JSON.stringify(value));
+     else localStorage.removeItem(key);
+     volatile=false;
+    }catch{volatile=true;}
+    refresh();
+   }
    relayPanel.replaceChildren();relayMessage=note('请先授权并启用本仓库云备份。');relayPanel.append(relayMessage);
    const peerList=make('div');relayPanel.append(peerList);
    const load=async()=>{
@@ -1081,12 +1098,16 @@ function mount(){
     sel.onchange=()=>preview.textContent=list[sel.value].keys.join('、');
     let startup=x.settings?.start??true,live=x.settings?.live??true;
     peerList.append(switchRow('启动接力',startup,v=>startup=v),switchRow('实时接力',live,v=>live=v),control('前往齐羽选择扩展和脚本',()=>jump(9),'mg-wide'));
-    render(x.settings);
+    cloud=x.settings||{};peerList.append(summary);render(cloud);
     if(!x.available||x.joined)button(peerList,x.available?'更新共享接力配置':'创建共享接力组',async()=>{
-     if(!await ask('统一所选设备的预设和齐羽白名单？未勾选的扩展保持原样。'))return;
+     const draft=pending,choices=relayChoices();
+     if(!await ask((draft?'将使用本机齐羽白名单替换共享选择。':'')+'共 '+choices.addons.length+' 个扩展、'+choices.scripts.length+' 个全局脚本。确认统一所选设备的预设和白名单？'))return;
+     if(session!==current||pending!==draft)throw Error('选择已变化，请重新确认');
      if(x.head!==relayState.head)throw Error('配置已变化，请重新读取');
-     await relayCall(x.available?'configure':'create',{settings:{members:[...members],preset:list[sel.value],start:startup,live,...relayChoices()}});
-     await load();return '共享配置已保存';
+     await relayCall(x.available?'configure':'create',{settings:{members:[...members],preset:list[sel.value],start:startup,live,...choices}});
+     if(draft&&pending===draft)persist(null);
+     try{await load();}catch{ return '共享配置已提交，请重新读取核对'; }
+     return '共享配置已保存';
     });
     if(x.member&&!x.joined)button(peerList,'确认本机加入接力',async()=>{
      if(!await ask('采用云端预设及齐羽白名单，并加入接力？'))return;
@@ -1099,7 +1120,10 @@ function mount(){
     }
    };
    function render(cfg){
-    area.replaceChildren(note('仅同步勾选项。保存时请前往云端备份，所有接力设备共用一份选择。'));
+    cfg=pending||cfg;
+    const status=note('');
+    status.setAttribute('aria-live','polite');
+    area.replaceChildren(status,note('本机保存仅限当前浏览器。到设备接力创建或更新共享配置后，其他设备才会采用这份白名单。'));
     if(info.scriptIssue)area.append(note('脚本结构异常，已暂停脚本选择，请检查重复 ID。'));
     area.append(note('酒馆 '+r.host.version+' · '+(r.host.git?.branch||'未识别分支')+'。需要更新时保留当前分支，完成后重新扫描。'));
     if(r.host.platform==='win32')button(area,'安排原生 BAT 更新',async()=>{
@@ -1109,10 +1133,29 @@ function mount(){
     });
     const addons=new Set(cfg?.addons||[]),scripts=new Set(cfg?.scripts||[]);
     relayChoices=()=>({addons:[...addons],scripts:[...scripts]});
+    refresh=()=>{
+     const state=volatile?'本机存储不可用，请勿刷新':pending?(pending.saved?'本机已保存 · 待提交':'未保存修改 · 草稿已暂存'):cloud?'已读取共享配置':'尚未读取共享配置';
+     status.textContent=summary.textContent='齐羽 · '+state+' · 扩展 '+addons.size+' · 全局脚本 '+scripts.size;
+    };
+    refresh();
+    function toggle(set,id,on){
+     if(on)set.add(id);else set.delete(id);
+     persist({...relayChoices(),saved:false});
+    }
+    function save(){
+     persist({...relayChoices(),saved:true});
+     notify(volatile?'保存失败，请勿刷新页面':'白名单已保存到本机，尚未提交到云端',volatile?'error':'success');
+    }
+    area.append(control('保存本机白名单',save,'mg-wide'),control('前往设备接力',()=>jump(6,relayPanel),'mg-wide'));
+    if(cloud)button(area,'放弃本机更改并使用已读取的配置',async()=>{
+     if(!await ask('清除本机白名单和草稿，使用上次读取的共享选择？'))return;
+     persist(null);render(cloud);
+     return volatile?'已切换，本机存储清理失败':'已恢复上次读取的选择';
+    });
     const ext=group('扩展白名单',true,area),js=group('酒馆助手 · 全局脚本',false,area);
     for(const id of new Set([...addons,...r.addons.map(a=>a.scope+'/'+a.id)])){
      const item=r.addons.find(a=>a.scope+'/'+a.id===id);
-     ext.append(switchRow(id+' · '+(item?.branch||item?.version||'未安装'),addons.has(id),v=>v?addons.add(id):addons.delete(id)));
+     ext.append(switchRow(id+' · '+(item?.branch||item?.version||'未安装'),addons.has(id),v=>toggle(addons,id,v)));
      if(item?.state==='clean'&&item.scope!=='后端'&&item.source){
       const ops=group('更新与分支 · '+item.id,false,ext);
       button(ops,'更新当前分支',()=>nativeExtension('update',item));
@@ -1125,9 +1168,9 @@ function mount(){
     }
     for(const id of new Set([...scripts,...info.scripts.map(x=>x.id)])){
      const s=info.scripts.find(x=>x.id===id);
-     js.append(switchRow(s?[s.folder,s.name].filter(Boolean).join(' / '):id,scripts.has(id),v=>v?scripts.add(id):scripts.delete(id)));
+     js.append(switchRow(s?[s.folder,s.name].filter(Boolean).join(' / '):id,scripts.has(id),v=>toggle(scripts,id,v)));
     }
-    area.append(control('返回云端备份',()=>jump(6,relayPanel),'mg-wide'));
+    area.append(control('保存本机白名单',save,'mg-wide'),control('返回云端备份',()=>jump(6,relayPanel),'mg-wide'));
    }
    render(relayState?.settings);
    button(relayPanel,'读取接力设备与共享配置',load);
