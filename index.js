@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.4';
+const version='0.1.0-alpha.4.2';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -119,7 +119,7 @@ function connection(body){
 
 function flight(target,body,preferences,probe){
  const key='migration.bird.v3';
- const defaults={show:true,size:46,alpha:88,snap:false,idle:false,notice:true,x:1,y:.68};
+ const defaults={ring:true,digits:true,autoRing:true,success:true,failure:true,autoHide:false,show:true,size:46,alpha:88,snap:false,idle:false,notice:true,x:1,y:.68};
  let cfg={...defaults};
  try{Object.assign(cfg,JSON.parse(localStorage.getItem(key)));}catch{}
  const save=()=>{try{localStorage.setItem(key,JSON.stringify(cfg));}catch{}};
@@ -133,7 +133,9 @@ function flight(target,body,preferences,probe){
  preferences.append(settings);document.body.append(bird,notice);
  let drag,skip=false,floating=false,label='';
  // Yield the floating shortcut while the user interacts with this panel.
- let inView=false;
+ const badge=make('span','mg-percent');bird.append(badge);
+ let inView=false,flash;
+ window.addEventListener('hn:native',place);
  if(typeof IntersectionObserver==='function'){
   const visibility=new IntersectionObserver(entries=>{
    inView=entries[entries.length-1].isIntersecting;place();
@@ -143,12 +145,12 @@ function flight(target,body,preferences,probe){
  function place(){
   const w=Math.max(0,innerWidth-cfg.size-16),h=Math.max(0,innerHeight-cfg.size-16);
   Object.assign(bird.style,{width:cfg.size+'px',height:cfg.size+'px',opacity:cfg.alpha/100,left:(8+cfg.x*w)+'px',top:(8+cfg.y*h)+'px'});
-  bird.hidden=!cfg.show||floating||inView||(!label&&cfg.idle);
-  notice.hidden=!cfg.notice||!/^加密并校验|^创建明文快照|^同步/.test(label);
+  bird.hidden=!cfg.show||(cfg.autoHide&&!!window.__hnNest42)||(!label&&(floating||inView||cfg.idle));
+  notice.hidden=!cfg.notice||!/^加密并校验|^创建明文快照|^恢复中|^迁移并校验|^同步/.test(label);
  }
  function prefs(){
   settings.replaceChildren(make('summary','','悬浮小候鸟 · 仅此浏览器'));
-  for(const [k,t,min,max] of [['show','显示小候鸟'],['idle','空闲时隐藏'],['snap','松手贴边'],['notice','居中提醒暂停编辑'],['size','大小',32,76],['alpha','透明度',25,100]]){
+  for(const [k,t,min,max] of [['show','显示小候鸟'],['ring','显示任务光环'],['digits','显示进度百分比'],['autoRing','显示自动保护光环'],['success','保护完成通知'],['failure','保护异常通知'],['autoHide','检测到新版候鸟时隐藏小候鸟'],['idle','空闲时隐藏'],['snap','松手贴边'],['notice','居中提醒暂停编辑'],['size','大小',32,76],['alpha','透明度',25,100]]){
    if(!min){settings.append(switchRow(t,cfg[k],on=>{cfg[k]=on;place();save();}));continue;}
    const row=make('label','mg-pref',t),input=make('input');
    input.type='range';input.min=min;input.max=max;input.value=cfg[k];
@@ -184,13 +186,21 @@ function flight(target,body,preferences,probe){
  };
  bird.onclick=e=>{if(!skip||!e.detail)toggle();skip=false;};
  window.addEventListener('resize',place);prefs();
- return function show(title='',fraction){
-  label=title;place();bird.classList.toggle('mg-busy',!!label);
+ function show(title='',fraction,stage,auto=false){
+  if(auto&&!cfg.autoRing){if(!flash)show();return;}
+  if(!title&&flash)return;
+  clearTimeout(flash);flash=null;
+  stage=stage||(!title?0:/恢复|迁移/.test(title)?4:/^加密|记录加密/.test(title)?2:/核|校验/.test(title)?3:1);
+  if(stage>=5)flash=setTimeout(()=>{flash=null;show();},stage===5?1700:2800);
+  label=title;place();bird.classList.toggle('mg-busy',cfg.ring&&!!label);
   const pct=Number.isFinite(fraction)?Math.floor(Math.min(1,fraction)*100):null;
   bird.style.setProperty('--mg-arc',(pct??0)+'%');
+  bird.dataset.stage=String(stage);bird.dataset.known=pct===null?'0':'1';bird.dataset.digits=cfg.digits?'1':'0';
+  badge.textContent=cfg.ring&&cfg.digits&&pct!==null&&stage<5?pct+'%':'';
   notice.textContent=title+(pct===null?'…':' · '+pct+'%')+'\n操作期间请尽量暂停编辑';
   bird.title=title||'迁徙 · 点击打开，拖动定位';
- };
+ }
+ show.cfg=()=>cfg;return show;
 }
 // Short-lived server session. Only an opt-in browser credential survives a refresh.
 async function credential(id,value){
@@ -284,25 +294,34 @@ function mount(){
   const name=make('input','text_pole mg-name');name.type='text';name.placeholder='为这套酒馆取个名字';name.value=dev.name||'';name.maxLength=48;
   const changed=dev.state==='changed';
   d.append(make('div',changed?'mg-warn':'mg-note',changed?'标记与本机登记不一致，可能复制或移动过。快照已暂停。确认后将为此副本生成新身份。':bound?'本机 ID · '+dev.id:'首次登记会在当前用户目录写入随机 ID 标记，名称和偏好只存于本机主目录。'),name);
-  let actions=[];
+  let actions=[],foreground=false;
   async function api(op,body){
    const task={archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
-   let active=true,poll;
+   let active=true,poll,success=false,skipped=false;
+   const tracked=r.time42&&['timeCapture','timeRestore','timeMove'].includes(body.op);
    if(task){
-    show(task);
+    foreground=true;show(task);
     if(op==='vault')poll=setInterval(async()=>{
      try{
-      const state=await api('progress',{});
+      const state=await api('progress',{watch42:tracked});
+      if(tracked){
+       const a=state.time?.active;
+       if(active&&a)show(task,a.stage===2&&a.total?a.done/a.total:null,a.stage);
+       return;
+      }
       if(active&&state.total)show(task,state.done/state.total);
       else if(active&&state.done)show('校验中 · '+fmt(state.done));
      }catch{}
-    },650);
+    },tracked?300:650);
    }
    try{
    const response=await fetch('/api/plugins/nest/'+op,{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({...body,token,id:dev.id})});
-   if(response.ok&&['export','timeExport'].includes(body.op))return await response.blob();
-   const out=await response.json();if(!response.ok)throw Error(out.error||'请求失败');return out;
-   }finally{active=false;clearInterval(poll);if(task)show();}
+   if(response.ok&&['export','timeExport'].includes(body.op)){const blob=await response.blob();success=true;return blob;}
+   const out=await response.json();if(!response.ok)throw Error(out.error||'请求失败');success=true;skipped=!!out.task42?.skipped;return out;
+   }finally{active=false;clearInterval(poll);if(task){
+    foreground=false;
+    const good=success&&!skipped;show(good?'任务完成':skipped?'部分跳过':'任务失败',1,good?5:6);
+   }}
   }
   function button(parent,title,fn){
    const btn=control(title,null,'mg-wide');actions.push(btn);
@@ -311,8 +330,10 @@ function mount(){
     actions=actions.filter(item=>item.isConnected!==false);
     for(const item of actions)item.disabled=true;
     action.disabled=true;
-    try{notify(await fn());}
-    catch(e){notify(e.message,'error');}
+    const protection=/立即记录|恢复|另存为|添加为候选/.test(title);
+    try{const msg=await fn();const partial=msg?.includes?.('部分完成');
+     if(!protection||(partial?show.cfg().failure:show.cfg().success)||/^请|^两次/.test(msg))notify(msg,partial?'warning':'success');}
+    catch(e){if(!protection||show.cfg().failure)notify(e.message,'error');}
     finally{show();for(const item of actions)item.disabled=false;action.disabled=false;}
    };
    parent.append(btn);return btn;
@@ -436,7 +457,59 @@ function mount(){
    clearTimeout(timer);session=null;intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
    room.querySelectorAll('input').forEach(i=>i.value='');
   }
-  cleanup=()=>{clearTimeout(timer);session=null;};
+  const recentProtection=note('正在读取保护状态…'),diagnostics=make('details','mg-group');
+  const logs=make('div');diagnostics.append(make('summary','','保护诊断 · 最近 24 条'),logs);
+  let stopped=false,watchTimer,reading=false,queued=false,autoActive=false,lastId,lastToast=0;
+  const hooks=[],started=Date.now(),stages=['','扫描','加密','校验','恢复'];
+  function summary(t){
+   return t.source+' · '+(t.failed?'失败':t.skipped?'部分完成':'完成')+
+    (['恢复','迁移'].includes(t.source)?'':' · 新增 '+t.added+' 项 · 跳过 '+t.skipped+' 项 · '+fmt(t.done))+' · '+t.ms+' ms';
+  }
+  function renderProgress(t){
+   const a=t.active,l=t.last;
+   recentProtection.textContent=(a?stages[a.stage]+' · '+a.files+'/'+a.count+' 项 · '+fmt(a.done)+' / '+fmt(a.total)+'\n':'')+
+    (l?new Date(l.at).toLocaleTimeString()+' · '+summary(l):'暂无保护结果');
+   logs.replaceChildren(...t.log.map(e=>note(new Date(e.at).toLocaleTimeString()+' · '+e.event)));
+   if(a&&!foreground){
+    show(stages[a.stage],a.stage===2&&a.total?a.done/a.total:null,a.stage,true);autoActive=true;
+   }else if(!a&&autoActive){autoActive=false;if(!foreground)show();}
+   if(!l||l.id===lastId)return;
+   const initial=lastId===undefined;lastId=l.id;
+   if((initial&&l.at<started)||['恢复','迁移','手动保护'].includes(l.source)||!l.added&&!l.failed&&!l.skipped)return;
+   const bad=l.stage===6;
+   if(!foreground&&!a)show(bad?'保护异常':'保护完成',1,l.stage,true);
+   if(bad?show.cfg().failure:show.cfg().success&&Date.now()-lastToast>=30000){
+    notify(summary(l),bad?'error':'success');lastToast=Date.now();
+   }
+  }
+  async function monitor(hint=false){
+   if(stopped||!r.time42)return;
+   if(reading){queued=queued||hint;return;}
+   reading=true;clearTimeout(watchTimer);let delay=2000;
+   try{
+    const {time}=await api('progress',{watch42:true,hint});
+    if(stopped||!time)return;
+    renderProgress(time);
+    delay=time.active||hint?350:time.running?2200:10000;
+   }catch{
+    if(!stopped){recentProtection.textContent='保护状态暂不可用，请重新扫描';if(autoActive&&!foreground)show();autoActive=false;}
+    delay=12000;
+   }finally{
+    reading=false;
+    if(!stopped)watchTimer=setTimeout(()=>{const hint=queued;queued=false;void monitor(hint);},queued?180:delay);
+   }
+  }
+  if(r.time42){
+   const ctx=window.SillyTavern?.getContext?.(),bus=ctx?.eventSource,events=ctx?.eventTypes||ctx?.event_types;
+   let throttle;
+   const pulse=()=>{if(!stopped&&!throttle)throttle=setTimeout(()=>{throttle=null;void monitor(true);},120);};
+   for(const key of ['MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_DELETED','MESSAGE_SWIPED','CHAT_CHANGED','GENERATION_ENDED','CHAT_DELETED','GROUP_CHAT_DELETED','CHAT_SAVED']){
+    const e=events?.[key];
+    if(e&&bus?.on){bus.on(e,pulse);hooks.push(()=>bus.removeListener?bus.removeListener(e,pulse):bus.off?.(e,pulse));}
+   }
+   hooks.push(()=>clearTimeout(throttle));void monitor();
+  }
+  cleanup=()=>{stopped=true;clearTimeout(watchTimer);for(const off of hooks)off();clearTimeout(timer);session=null;};
   function renew(){
    clearTimeout(timer);if(session)timer=setTimeout(locked,session.minutes*60000);
   }
@@ -460,6 +533,7 @@ function mount(){
    timeHome.append(note('本机加密历史 · '+state.count+' 项 · '+fmt(state.bytes||0)),
     note((o.history?'洄游已开启':'洄游未开启')+' · '+(o.auto?'自动备份已开启':'自动备份未开启')+
      (state.checked?' · 最近检查 '+new Date(state.checked).toLocaleString():' · 未检查')));
+   if(r.time42){timeHome.append(recentProtection,diagnostics);void monitor();}
    if(state.skipped)timeHome.append(make('div','mg-warn',state.skipped+' 项格式异常或超过 96 MiB，未完整备份'));
    if(state.over)timeHome.append(make('div','mg-warn','超过容量目标，已保留受保护记录。'));
    if((o.history||o.auto)&&!state.running)timeHome.append(make('div','mg-warn','保护任务未运行，请重新保存设置。'));
@@ -505,17 +579,23 @@ function mount(){
    });
    button(timeHome,'立即记录并校验',async()=>{
     if(!await ask('按已保存的洄游范围记录当前版本，并执行已开启的定时备份？'))return;
-    await call('timeCapture');await timeline();return '记录完成，请检查有无跳过项';
+    const result=await call('timeCapture');await timeline();return result.task42?'记录完成 · '+summary(result.task42):'记录完成，请检查有无跳过项';
    });
    button(timeHome,'刷新洄游',async()=>{await timeline();});
    timeHome.append(parts,detail,list);
    const query=field(parts,'搜索角色、文件或聊天名称','search');
    let star=false,round='';
-   parts.append(switchRow('仅看珍藏与锁定',false,on=>{star=on;}));
+   const filter=make('select','text_pole mg-name');
+   if(r.time42){
+    for(const [value,title] of [['','全部版本'],['favorite','仅看珍藏'],['locked','仅看锁定']]){
+     const option=make('option','',title);option.value=value;filter.append(option);
+    }
+    parts.append(filter);
+   }else parts.append(switchRow('仅看珍藏与锁定',false,on=>{star=on;}));
    const rounds=make('select','text_pole mg-name');parts.append(rounds);
    button(parts,'查看历史',async()=>{round=rounds.value||'';await page(0);});
    async function page(offset){
-    const result=await call('timeList',{query:query.value,offset,star,round});
+    const result=await call('timeList',{query:query.value,offset,star,round,filter:filter.value});
     detail.replaceChildren();list.replaceChildren(note('共 '+result.total+' 项'));
     const all=make('option','','所有历史 · 按时间倒序');all.value='';rounds.replaceChildren(all);
     for(const r of result.rounds){
@@ -525,7 +605,11 @@ function mount(){
     if(offset)button(list,'上一页',()=>page(Math.max(0,offset-25)));
     for(const entry of result.items){
      const stamp=new Date(entry.at).toLocaleString();
-     const box=group((entry.pin?'★ ':'')+(entry.deleted?'已删除 · ':'')+entry.rel,false,list);
+     const names=entry.rel.split('/'),leaf=names.pop().replace(/\.jsonl$/i,'');
+     const short=leaf.length>24?leaf.slice(0,12)+'…'+leaf.slice(-8):leaf;
+     const box=group((entry.favorite?'★ 珍藏 · ':entry.pin?'锁定 · ':'')+(entry.deleted?'已删除 · ':'')+
+      (names.at(-1)||'')+' / '+short+' · '+stamp,false,list);
+     box.append(note(entry.rel));
      box.append(note(stamp+' · '+entry.reason+' · '+fmt(entry.size)));
      const id={entry:entry.id};
      button(box,'比较与恢复',()=>view(entry,{}));
