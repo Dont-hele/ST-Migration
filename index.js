@@ -1,3 +1,7 @@
+function gitLabel(a){
+ if(!a)return '缺少';
+ return [a.version,a.source||'来源未识别',({clean:'无本地修改',dirty:'有本地修改',none:'非 Git 安装',broken:'仓库异常',unknown:'检测失败'})[a.state]||'旧记录 · 请重扫',a.reason].filter(Boolean).join(' · ');
+}
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
 import { getRequestHeaders } from '../../../../script.js';
 const make=(tag,cls='',txt='')=>{
@@ -22,6 +26,7 @@ function compare(a,b){
  let matches=0;
  for(const [k,i] of x){
   const j=y.get(k);
+  if(j&&valid(i.source)&&valid(j.source)&&i.source!==j.source)out.push(['仓库来源 · '+i.id,(i.source||'未识别')+' → '+(j.source||'未识别')]);
   if(!j)local.push(i.id);
   else if(i.version==='未知'||i.version!==j.version||i.scope!==j.scope)
    changes.push([i.id,i.version+' → '+j.version+(i.scope!==j.scope?' · 安装范围不同':'')]);
@@ -40,7 +45,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.6.1';
+const version='0.1.0-alpha.6.2';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -751,6 +756,11 @@ function mount(){
    const startup=select5(m,[['ask','启动检查并询问'],['manual','仅手动检查'],['auto','已授权设备 · 无冲突自动增量']]);
    startup.value=cfg.start||'ask';startup.onchange=()=>{cfg.start=startup.value;persist();};
    m.append(note('启动检查需要打开酒馆自动扫描并解锁仓库。自动增量只使用手动迁徙成功的来源和范围。'));
+   if(!r.alpha62){m.append(note('请更新归巢至 Alpha 6.2 并重启后再比较航标。'));return;}
+   m.append(note('齐羽 · 同名扩展的仓库来源不同时'));
+   const policy=select5(m,[['keep','保留各端来源 · 版本与内容一致即可'],['match','统一为基准设备的来源'],['ask','逐项询问']]);
+   policy.value=cfg.policy||'keep';
+   policy.onchange=()=>{cfg.policy=policy.value;persist();results.replaceChildren();};
    const results=make('div');
    async function discover(initial){
     results.replaceChildren();
@@ -771,30 +781,48 @@ function mount(){
       const mode=select5(detail,[['keep','覆盖同名 · 保留本机独有'],['mirror','镜像 · 独有文件移入回退点'],['increment','增量 · 比较双方变化']]);
       const ignore=field(detail,'设备专属扩展 · 如 全局/abc，英文逗号分隔','text');ignore.value=cfg.ignore||'';
       const output=make('div');
+      const choices=Object.create(null);
       async function preview(automatic=false){
        output.replaceChildren();
-       const args={remote:f.id,point:p.id,keys:selected(),mode:mode.value,ignore:ignore.value.split(',').map(s=>s.trim()).filter(Boolean)};
+       const args={policy:policy.value,choices:{...choices},remote:f.id,point:p.id,keys:selected(),mode:mode.value,ignore:ignore.value.split(',').map(s=>s.trim()).filter(Boolean)};
        const plan=await call('cloudPlan',args),al=plan.alignment;
        const counts={};for(const x of plan.changes)counts[x.type]=(counts[x.type]||0)+1;
        output.append(note('本机 '+al.local+' ← '+al.remote+' · 扩展差异 '+al.diff.length+' 项'),
         make('b','',Object.entries(counts).map(([k,v])=>k+' '+v).join(' · ')||'文件一致'));
+       if(al.sources?.length){
+        const src=group('仓库来源差异 · '+al.sources.length,true,output);
+        for(const v of al.sources){
+         src.append(note(v.id+' · 本机 '+(v.left||'未识别')+' ← 基准 '+(v.right||'未识别')));
+         if(policy.value==='ask'){
+          const sel=select5(src,[['ask','请选择'],['keep','保留各端来源'],['match','采用基准来源']]);
+          sel.value=v.action;
+          sel.onchange=()=>{choices[v.id]=sel.value;};
+         }
+        }
+        if(policy.value==='ask'){
+         button(src,'按选择重新比较',async()=>{await preview();});
+         if(al.sources.some(v=>v.action==='ask'))return false;
+         src.onchange=()=>{output.replaceChildren(src);};
+        }
+       }
        if(al.blocked){
         const align=group('齐羽 · 请先统一环境',true,output);
         align.append(note(al.eligible?'可参照来源设备，或两端更新至最新版。':'来源较旧或版本未知，禁止降级。请更新旧端并重建航标。'),
          note('本机源码变化 '+al.patches.length+' 处，保留原文件。可暂不同步，继续编辑。'));
+        for(const x of al.patches)align.append(note(x.file+' · '+(x.kind||'未知修改')));
         const list=group('查看扩展差异',false,align);
-        for(const d of al.diff)list.append(note(d.id+' · '+(d.local?.version||'缺少')+' ← '+(d.remote?.version||'缺少')+' · '+(d.remote?.source||'需单独核对')));
+        for(const d of al.diff)list.append(note(d.id+' · 本机 '+gitLabel(d.local)+' ← 基准 '+gitLabel(d.remote)+(d.direct?' · 需单独授权传输':'')));
         const target=select5(align,[...(al.eligible?[['source','以较新来源设备为基准']]:[]),['latest','全部更新到最新版']]);
-        const strategy=select5(align,[['git','GitHub 对应版本优先'],['config','只处理配置 · 程序自行对齐'],['direct','逐项直接传输']]);
-        const patch=select5(align,[['keep','保留源码修改，有修改时暂停'],['reapply','暂存可识别的修改并重放'],['stop','检查到补丁就停止']]);
-        align.append(note('停服后在酒馆根目录运行 node plugins/ST-Nest/align.mjs 计划文件。先预览，再按说明应用。仅使用自己生成的计划和可信代码。'));
+        const strategy=select5(align,[['git','Git 对应版本优先'],['config','只处理配置 · 程序自行对齐'],['direct','逐项直接传输']]);
+        const patch=select5(align,[['keep','保留源码修改，有修改时暂停'],['reapply','备份并尝试重放已识别补丁'],['stop','检查到补丁就停止']]);
+        align.append(note('更新酒馆前自动备份已跟踪的修改，未知修改暂停。停服后在酒馆根目录运行 node plugins/ST-Nest/align.mjs 计划文件。先预览，再按说明应用。仅使用自己生成的计划和可信代码。'));
         button(align,'导出齐羽计划',async()=>{
          if(patch.value==='stop'&&al.patches.length)return '请先处理本机源码修改';
          const diff=[];
          for(const d of al.diff){
           const x=d.remote;
           let consent=false;
-          if(strategy.value!=='config'&&x&&(strategy.value==='direct'||!x.source||!x.revision||x.dirty||d.local?.dirty)){
+          if(strategy.value!=='config'&&x&&(strategy.value==='direct'||d.direct)){
            consent=await ask('允许单独传输 '+d.id.replace(/[<>&]/g,'')+' 的扩展文件？需要停服后手动导出并传送，拒绝则跳过。');
           }
           diff.push({...d,consent});
@@ -1292,12 +1320,12 @@ function mount(){
   for(const scope of ['用户','全局','后端']){
    const list=addons.filter(a=>a.scope===scope);
    const g=group(scope+(scope==='后端'?'插件':'扩展')+'目录 · '+list.length);
-   for(const a of list)row(g,a.id,a.version);
+   for(const a of list)row(g,a.id,gitLabel(a));
   }
   if(git){
    const g=group('源码变动 · '+git.changes.length);
    g.append(make('div','mg-note','对比 HEAD 已跟踪的主要源码与启动文件，不含未跟踪文件。'));
-   for(const x of git.changes)row(g,x.file,'+'+x.plus+' / −'+x.minus);
+   for(const x of git.changes)row(g,x.file,(x.kind||'待核对')+' · +'+x.plus+' / −'+x.minus);
   }
   report.append(make('div','mg-note','报告含分支、目录和扩展名称。设备名、设备 ID、快照路径和文件指纹不导出。'));
  }
