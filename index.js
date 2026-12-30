@@ -51,7 +51,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7.4';
+const version='0.1.0-alpha.7.4.1';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -337,10 +337,17 @@ function mount(){
   if(el?.tagName==='DETAILS')el.open=true;
   setTimeout(()=>el?.scrollIntoView({block:'nearest'}),350);
  }
- function clear(){
+ function pageNotice(indices,message,label,go){
+  for(const i of indices){
+   const parent=sections[i].content;
+   parent.replaceChildren(make('div','mg-note',message));
+   if(go)parent.append(control(label,go,'mg-wide'));
+  }
+ }
+ function clear(scanning=false){
   cleanup();cleanup=()=>{};historyGroup=null;quick.hidden=true;
   for(const parent of [backups,vaultsUI,transfer,device,overview,report,sections[5].content,sections[6].content,sections[7].content,sections[8].content,sections[9].content])parent.replaceChildren();
-  for(const parent of [backups,vaultsUI,transfer,device,sections[5].content,sections[6].content,sections[7].content,sections[8].content,sections[9].content])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
+  pageNotice([1,2,3,5,6,7,8,9],scanning?'正在读取本机目录…':'请先在迁徙首页扫描本机。','前往首页',()=>jump(0,action));
  }
  function group(label,open=false,parent=report){
   const item=make('details','mg-group');item.open=open;
@@ -366,6 +373,7 @@ function mount(){
    picker.resetFile();
   };
   if(!r.device||!compatible(r)){
+   pageNotice([5,6,7,8,9],'已扫描，归巢版本不配套，请更新配套组件并重启酒馆。');
    for(const parent of [backups,vaultsUI,device])parent.append(make('div','mg-warn','请更新配套组件并重启酒馆。'));
    overview.append(make('div','mg-warn','归巢版本不配套。请对齐两端组件并重启酒馆。'));return;}
   const dev=r.device,bound=dev.state==='bound';
@@ -398,7 +406,7 @@ function mount(){
     },tracked?300:650);
    }
    try{
-   const retryRead=op==='vault'&&['vaults','timeStatus','timeList','driveStatus'].includes(body.op);
+   const retryRead=op==='vault'&&['vaults','timeStatus','timeList','driveStatus','timeBeaconStatus','storeInfo','timeRelayInfo'].includes(body.op);
    const originalSession=retryRead?session:null;
    let response;
    for(let attempt=0;;attempt++){
@@ -487,7 +495,7 @@ function mount(){
   scope.append(fp);
 
   if(!bound){
-   sections[5].content.replaceChildren(make('div','mg-note','请先登记本机并解锁加密仓库。'));
+   pageNotice([5,6,7,8,9],changed?'已扫描，设备身份已变化，请核对登记。':'已扫描，请先登记本机设备。','前往设备登记',()=>jump(4,d));
    for(const parent of [vaultsUI,crypt,snapshots,create,bin])parent.append(control('请先登记本机',()=>jump(4,d),'mg-wide'));
    return;
   }
@@ -523,6 +531,7 @@ function mount(){
    latest.textContent=newest?'最近可见备份 · '+new Date(newest.at).toLocaleString():'暂无可见备份';
   }
   function inactive(){
+   pageNotice([7,8,9],'本机已扫描，加密仓库尚未解锁。','前往解锁或创建仓库',()=>jump(2,vaultsUI));
    visible=[];for(const el of [entries,trashList,actionsBox])el.replaceChildren(lockedHint());
    vaultSummary.textContent='仓库 · 已锁定';recent();
   }
@@ -547,7 +556,7 @@ function mount(){
   gate.append(lab,note('仅在可信浏览器使用。同源扩展可能使用本机凭据。空闲自动锁定时间（1–60 分钟）'));
   const mins=field(gate,'分钟','number');mins.value='15';mins.min='1';mins.max='60';
   function locked(){cleanRelay();clearShelf();
-   clearTimeout(timer);session=null;for(const i of [7,8])sections[i].content.replaceChildren(note("请先解锁加密仓库"));storage6.replaceChildren();historyGeneration++;cloudRows.replaceChildren();cloudHome.querySelectorAll('input[type=password]').forEach(i=>i.value='');intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
+   clearTimeout(timer);session=null;storage6.replaceChildren();historyGeneration++;cloudRows.replaceChildren();cloudHome.querySelectorAll('input[type=password]').forEach(i=>i.value='');intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
    room.querySelectorAll('input').forEach(i=>i.value='');
   }
   const recentProtection=note('正在读取保护状态…'),diagnostics=make('details','mg-group');
@@ -706,11 +715,20 @@ function mount(){
    }
   };
   if(!r.alpha6)for(const i of [7,8])sections[i].content.replaceChildren(note('请更新归巢至 Alpha 6 并重启酒馆。'));
+  const shelfShortcut=()=>control('打开资料库 · 手机覆盖电脑',()=>jump(6,cloudHome.querySelector('details')||cloudHome),'mg-wide');
   const storage6=make('div');device.append(storage6);
   async function six(start=false){
    const a=sections[7].content,m=sections[8].content,key=local+':six:'+session.id;
-   const state=await call('timeBeaconStatus'),loc=await call('storeInfo'),o=state.opts;
-   const cfg=JSON.parse(browserPref('localStorage',key)||'{}'),persist=()=>browserPref('localStorage',key,JSON.stringify(cfg));
+   const current=session;
+   const state=await call('timeBeaconStatus'),o=state.opts;
+   if(stopped||session!==current)return;
+   let cfg={};
+   try{
+    const saved=JSON.parse(browserPref('localStorage',key)||'{}');
+    if(!saved||typeof saved!=='object'||Array.isArray(saved)||saved.remote&&!Array.isArray(saved.keys))throw Error();
+    cfg=saved;
+   }catch{notify('本机迁徙偏好无法读取，本次使用默认设置。','warning');}
+   const persist=()=>browserPref('localStorage',key,JSON.stringify(cfg));
    const describe=p=>(p.name||'自动快照')+' · '+new Date(p.at).toLocaleString()+' · '+p.count+' 项 · '+fmt(p.bytes);
    const pick=(parent,keys,selected)=>{
     const set=new Set(selected);
@@ -718,23 +736,35 @@ function mount(){
     for(const k of keys)parent.append(switchRow(names[k]||friendly(k),set.has(k),on=>on?set.add(k):set.delete(k)));
     return ()=>[...set];
    };
-   storage6.replaceChildren();
-   const folder=group('归巢存储位置',false,storage6);
-   folder.append(note(loc.dir),note('本机整库含凭据和明文快照，请选私人磁盘。单独指定的洄游目录保持原位。'));
-   if(loc.old){
-    folder.append(note('保留副本 · '+loc.old));
-    button(folder,'清理旧目录',async()=>{
-     if(!await ask('确认新位置可用，永久删除未变化的旧目录？'))return;
-     await call('storeClean',{confirm:true});locked();return '已清理，请重新扫描';
-    });
-   }else{
-    const target=field(folder,'本机绝对路径，例如 D:\\Migratory-Nest','text');
-    button(folder,'复制并校验整库',async()=>{
-     if(!target.value.trim()||!await ask('暂停保护并复制到新位置？旧目录会保留。完成后请重新扫描。'))return;
-     await call('storeMove',{target:target.value.trim(),confirm:true});locked();return '已切换位置，请重新扫描';
-    });
+   async function renderStorage(){
+    let loc;
+    try{loc=await call('storeInfo');}
+    catch(e){
+     if(stopped||session!==current)return;
+     storage6.replaceChildren(note('存储位置读取失败 · '+e.message));
+     button(storage6,'重试读取存储位置',renderStorage);
+     return;
+    }
+    if(stopped||session!==current)return;
+    storage6.replaceChildren();
+    const folder=group('归巢存储位置',false,storage6);
+    folder.append(note(loc.dir),note('本机整库含凭据和明文快照，请选私人磁盘。单独指定的洄游目录保持原位。'));
+    if(loc.old){
+     folder.append(note('保留副本 · '+loc.old));
+     button(folder,'清理旧目录',async()=>{
+      if(!await ask('确认新位置可用，永久删除未变化的旧目录？'))return;
+      await call('storeClean',{confirm:true});locked();return '已清理，请重新扫描';
+     });
+    }else{
+     const target=field(folder,'本机绝对路径，例如 D:\\Migratory-Nest','text');
+     button(folder,'复制并校验整库',async()=>{
+      if(!target.value.trim()||!await ask('暂停保护并复制到新位置？旧目录会保留。完成后请重新扫描。'))return;
+      await call('storeMove',{target:target.value.trim(),confirm:true});locked();return '已切换位置，请重新扫描';
+     });
+    }
    }
    a.replaceChildren(note('快照记录此刻的文件清单。上传校验完成后，另一台设备才能读取。'));
+   if(r.alpha74)a.prepend(shelfShortcut());
    const rules=group('范围与触发时机',false,a);
    rules.append(switchRow('自动备份后创建',o.auto,v=>o.auto=v),switchRow('候鸟退出保护时创建',o.exit,v=>o.exit=v),
     switchRow('跟随洄游 · '+state.keys.map(friendly).join('、'),o.follow,v=>o.follow=v));
@@ -779,6 +809,8 @@ function mount(){
    const startup=select5(m,[['ask','启动检查并询问'],['manual','仅手动检查'],['auto','已授权设备 · 无冲突自动增量']]);
    startup.value=cfg.start||'ask';startup.onchange=()=>{cfg.start=startup.value;persist();};
    m.append(note('启动检查需要打开酒馆自动扫描并解锁仓库。自动增量只使用手动迁徙成功的来源和范围。'));
+   await renderStorage();
+   if(stopped||session!==current)return;
    if(!r.alpha63){m.append(note('请更新归巢至 Alpha 6.3 并重启后再比较快照。'));return;}
    m.append(note('齐羽 · 同名扩展的仓库来源不同时'));
    const policy=select5(m,[['keep','保留各端来源 · 版本与内容一致即可'],['match','统一为基准设备的来源'],['ask','逐项询问']]);
@@ -1874,9 +1906,32 @@ function mount(){
     await new Popup(card,POPUP_TYPE.TEXT,null,{okButton:'已保存，关闭'}).show();
     card.replaceChildren();renew();
    }
-   render(out.items);await loaded5(minutes,!!(data.ticket||out.ticket));
+   const current=session;
+   async function loadMigration(start){
+    if(stopped||session!==current)return;
+    const indices=r.alpha7?[7,8,9]:[7,8];
+    pageNotice(indices,'仓库已解锁，正在读取迁徙设置…');
+    const pending=indices.map(i=>sections[i].content.firstChild);
+    if(r.alpha74)sections[7].content.append(shelfShortcut());
+    try{await six(start);}
+    catch(e){
+     if(stopped||session!==current)return;
+     for(const [j,i] of indices.entries()){
+      const area=sections[i].content;
+      if(area.firstChild!==pending[j])continue;
+      pageNotice([i],'仓库已解锁，迁徙设置读取失败 · '+e.message);
+      button(area,'重试加载',()=>loadMigration(false));
+      if(r.alpha74)area.append(shelfShortcut());
+     }
+     notify(e.message,'warning');
+    }
+   }
+   render(out.items);
+   if(r.alpha6)await loadMigration(true);
+   if(stopped||session!==current)return;
+   await loaded5(minutes,!!(data.ticket||out.ticket));
    await loadTimeline();
-   if(r.alpha6)try{await six(true);}catch(e){notify(e.message,'warning');}
+   if(stopped||session!==current)return;
    if(r.alpha74&&drive.connected)try{await checkShelf();}catch(e){notify('资料库等待核对 · '+e.message,'warning');}
    if(out.ticket)try{await credential(local,{box:out.id,ticket:out.ticket,minutes});}
    catch{notify('浏览器无法保存凭据，下次请手动解锁。','warning');}
@@ -1980,7 +2035,7 @@ function mount(){
 
  }
  async function draw(r){
-  clear();
+  clear(true);
   for(const parent of [backups,vaultsUI,transfer,device])parent.replaceChildren();
   report.append(save);
   const {host,folders,addons,issues}=r;
@@ -2016,7 +2071,7 @@ function mount(){
   report.append(make('div','mg-note','报告含分支、目录和扩展名称。设备名、设备 ID、快照路径和文件指纹不导出。'));
  }
  action.onclick=async()=>{
-  clear();show('扫描本机目录');action.disabled=true;save.disabled=true;result=null;report.replaceChildren();status.textContent='正在读取本机目录…';
+  clear(true);show('扫描本机目录');action.disabled=true;save.disabled=true;result=null;report.replaceChildren();status.textContent='正在读取本机目录…';
   try{
    const res=await fetch('/api/plugins/nest/scan',{method:'POST',headers:getRequestHeaders(),body:'{}',cache:'no-store'});
    if(res.status===404)throw Error('未找到归巢，请检查 plugins/ST-Nest 和 enableServerPlugins，重启酒馆后重试。');
@@ -2024,7 +2079,11 @@ function mount(){
    if(!res.ok)throw Error(r.error||'请检查酒馆登录和管理权限');
    if(r.format!==1)throw Error('请安装配套版本的归巢。');
    token=r.token;delete r.token;connectionUI.report(r);if(r.version)r.nest=r.version;await draw(r);result=r;save.disabled=false;notify('本机扫描完成');status.textContent='已扫描 · '+new Date(r.at).toLocaleString();
-  }catch(e){report.replaceChildren();status.textContent='扫描失败 · '+e.message;notify(status.textContent,'error');}
+  }catch(e){
+   clear(true);status.textContent='扫描或页面初始化失败 · '+e.message;
+   pageNotice([1,2,3,5,6,7,8,9],status.textContent,'返回首页重试',()=>jump(0,action));
+   notify(status.textContent,'error');
+  }
   finally{show();action.disabled=false;action.textContent='重新扫描';}
  };
  save.onclick=()=>{
