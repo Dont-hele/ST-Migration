@@ -30,6 +30,10 @@ async function run({bound=true,fail='',corrupt=false}={}){
  vm.runInNewContext(source,ctx);
  const find=t=>root.all().find(n=>n.textContent===t);
  const click=async t=>{const b=find(t);assert(b,t+' '+notes.join('|'));await b.click()};
+ assert.match(find('打开迁徙面板').className,/mg-launch/);
+ const css=fs.readFileSync(require('node:path').join(__dirname,'style.css'),'utf8');
+ assert.match(css,/#migration-a1 button[.]menu_button[.]mg-launch[^}]*width:100%!important/);
+ for(const columns of [2,4])assert(css.includes('grid-template-columns:repeat('+columns+',minmax(0,1fr))'));
  await click('开始扫描');
  assert(!find('请先在迁徙首页扫描本机。'),notes.join('|'));
  if(!bound){assert(find('前往设备登记'));return}

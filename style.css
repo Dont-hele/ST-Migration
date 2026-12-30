@@ -99,3 +99,24 @@ dialog.mg-relay-lock {
 dialog.mg-relay-lock::backdrop { background: #0008; }
 dialog.mg-relay-lock .mg-wide { width:100%; margin-top: .75rem; }
 .mg-review {padding: .75rem; border-inline-start: 3px solid #cf9430;}
+
+/* The launcher sits outside the shell. Both surfaces inherit Tavern's icon-sized buttons. */
+#migration-a1 button.menu_button.mg-launch,
+.mg-shell button.menu_button.mg-wide,.mg-shell .mg-quick button.menu_button {
+ display:flex;align-items:center;justify-content:center;box-sizing:border-box;
+ width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;
+ min-height:44px;margin:.4em 0;padding:.45em .35em;writing-mode:horizontal-tb;
+ font-family:inherit;line-height:1.35;text-align:center;white-space:normal;
+}
+#migration-a1 button.menu_button.mg-launch,.mg-shell .mg-quick button.menu_button {
+ white-space:nowrap!important;word-break:keep-all;overflow-wrap:normal;
+}
+.mg-shell .mg-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45em;margin:.6em 0}
+.mg-shell .mg-quick button.menu_button{margin:0!important}
+@container mg (min-width:36em){.mg-shell .mg-quick{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.mg-shell .mg-policy,.mg-shell .mg-counts{font-weight:400;font-size:.88em}
+.mg-shell .mg-policy{display:inline-block;margin-inline-start:.55em}
+.mg-shell .mg-counts{display:flex;flex-wrap:wrap;gap:.2em .9em;opacity:.82;margin-top:.2em}
+.mg-shell .mg-counts span,.mg-bird .mg-percent{white-space:nowrap}
+.mg-shell .mg-transfer{padding:.65em;border:1px solid var(--mg-rule);border-radius:.65em;font-variant-numeric:tabular-nums}
+.mg-shell .mg-transfer[hidden],.mg-shell .mg-transfer button[hidden]{display:none!important}
