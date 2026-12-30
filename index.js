@@ -5,7 +5,7 @@ const make=(tag,cls='',txt='')=>{
 };
 const fmt=n=>{let i=0;while(n>=1024&&i<3){i++;n/=1024;}return Number(n.toFixed(2))+' '+['B','KiB','MiB','GiB'][i];};
 function publicReport({format,nest,at,host,folders,addons,issues}){
- return {format,nest,at,host,folders,addons,issues};
+ return {format,nest,at,host,folders,addons:addons.map(({code,dirty,...a})=>a),issues};
 }
 function compare(a,b){
  const valid=s=>typeof s==='string'&&s.length<=512;
@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.5.2';
+const version='0.1.0-alpha.6';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -119,7 +119,7 @@ function connection(body){
 
 function flight(target,body,preferences,probe){
  const key='migration.bird.v3';
- const defaults={ring:true,digits:true,autoRing:true,success:true,failure:true,autoHide:false,show:true,size:46,alpha:88,snap:false,idle:false,notice:true,x:1,y:.68};
+ const defaults={ring:true,digits:true,autoRing:true,success:true,failure:true,autoHide:true,wand:false,progressOnly:true,show:true,size:46,alpha:88,snap:false,idle:false,notice:true,x:1,y:.68};
  let cfg={...defaults};
  try{Object.assign(cfg,JSON.parse(localStorage.getItem(key)));}catch{}
  const save=()=>{try{localStorage.setItem(key,JSON.stringify(cfg));}catch{}};
@@ -127,8 +127,39 @@ function flight(target,body,preferences,probe){
  bird.type='button';bird.title='迁徙 · 点击打开，拖动定位';
  bird.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#e9fffa" d="M5 14Q16 13 25 23Q30 17 34 19L43 18L36 23Q33 31 24 31L12 38L18 29Q12 26 5 14Z"/><path fill="#9fdacd" d="M23 21Q24 12 33 6L30 18Z"/><circle fill="#f6ce87" cx="13" cy="10" r="2"/></svg>';
  notice.setAttribute('role','status');
- const close=control('收起迁徙',toggle,'mg-close');
- const floatingRoot=make('div','mg-float');floatingRoot.append(close);
+ const close=control('×',toggle,'mg-close');
+ close.setAttribute('aria-label','收起迁徙');
+ const floatingRoot=make('div','mg-float'),bar=make('div','mg-handle','迁徙'),wand=control('',()=>{if(!floating)toggle();},'list-group-item flex-container flexGap5 interactable');
+ wand.append(make('i','fa-solid fa-feather'),make('span','','迁徙'));
+ const mounted=()=>{const menu=document.querySelector('#extensionsMenu');if(menu&&!menu.contains(wand))menu.append(wand);};
+ mounted();window.addEventListener('load',mounted);setTimeout(mounted,3500);
+ bar.append(close);floatingRoot.append(bar);
+ let gesture;
+ function viewport(){
+  const v=window.visualViewport;
+  floatingRoot.style.setProperty('--vh6',(v?.height||innerHeight)+'px');
+  floatingRoot.style.setProperty('--top6',(v?.offsetTop||0)+'px');
+  floatingRoot.style.setProperty('--ratio6',String(cfg.height||.84));
+ }
+ window.visualViewport?.addEventListener('resize',viewport);
+ window.visualViewport?.addEventListener('scroll',viewport);
+ window.addEventListener('resize',viewport);
+ bar.onpointerdown=e=>{
+  if(e.target!==bar||innerWidth>700)return;
+  gesture=[e.clientY,floatingRoot.offsetHeight];bar.setPointerCapture(e.pointerId);
+ };
+ bar.onpointermove=e=>{
+  if(!gesture)return;
+  cfg.height=Math.max(.23,Math.min(.97,(gesture[1]+gesture[0]-e.clientY)/(window.visualViewport?.height||innerHeight)));viewport();
+ };
+ bar.onpointerup=bar.onpointercancel=()=>{
+  if(!gesture)return;
+  gesture=null;if(cfg.height<.36){cfg.height=.84;toggle();}save();
+ };
+ document.addEventListener('pointerdown',e=>{
+  if(floating&&!floatingRoot.contains(e.target)&&!bird.contains(e.target)&&!e.target.closest('dialog,.popup,#toast-container,#extensionsMenu'))toggle();
+ },true);
+ document.addEventListener('keydown',e=>{if(floating&&e.key==='Escape'&&!document.querySelector('dialog[open]'))toggle();});
  settings.append(make('summary','','悬浮小候鸟 · 仅此浏览器'));
  preferences.append(settings);document.body.append(bird,notice);
  let drag,skip=false,floating=false,label='';
@@ -145,12 +176,13 @@ function flight(target,body,preferences,probe){
  function place(){
   const w=Math.max(0,innerWidth-cfg.size-16),h=Math.max(0,innerHeight-cfg.size-16);
   Object.assign(bird.style,{width:cfg.size+'px',height:cfg.size+'px',opacity:cfg.alpha/100,left:(8+cfg.x*w)+'px',top:(8+cfg.y*h)+'px'});
-  bird.hidden=!cfg.show||(cfg.autoHide&&!!window.__hnNest42)||(!label&&(floating||inView||cfg.idle));
+  wand.hidden=!cfg.wand;
+  bird.hidden=(cfg.autoHide&&!!window.__hnNest42)||(!cfg.show&&!(label&&cfg.progressOnly&&cfg.ring))||(!label&&cfg.idle);
   notice.hidden=!cfg.notice||!/^加密并校验|^创建明文快照|^恢复中|^迁移并校验|^同步/.test(label);
  }
  function prefs(){
   settings.replaceChildren(make('summary','','悬浮小候鸟 · 仅此浏览器'));
-  for(const [k,t,min,max] of [['show','显示小候鸟'],['ring','显示任务光环'],['digits','显示进度百分比'],['autoRing','显示自动保护光环'],['success','保护完成通知'],['failure','保护异常通知'],['autoHide','检测到新版候鸟时隐藏小候鸟'],['idle','空闲时隐藏'],['snap','松手贴边'],['notice','居中提醒暂停编辑'],['size','大小',32,76],['alpha','透明度',25,100]]){
+  for(const [k,t,min,max] of [['show','显示小候鸟'],['wand','显示魔棒入口'],['progressOnly','关闭图标时仍显示任务光环'],['ring','显示任务光环'],['digits','显示进度百分比'],['autoRing','显示自动保护光环'],['success','保护完成通知'],['failure','保护异常通知'],['autoHide','检测到新版候鸟时隐藏小候鸟'],['idle','空闲时隐藏'],['snap','松手贴边'],['notice','居中提醒暂停编辑'],['size','大小',32,76],['alpha','透明度',25,100]]){
    if(!min){settings.append(switchRow(t,cfg[k],on=>{cfg[k]=on;place();save();}));continue;}
    const row=make('label','mg-pref',t),input=make('input');
    input.type='range';input.min=min;input.max=max;input.value=cfg[k];
@@ -161,7 +193,7 @@ function flight(target,body,preferences,probe){
  function toggle(){
   floating=!floating;
   if(floating){
-   document.body.append(floatingRoot);floatingRoot.append(body);probe();
+   viewport();document.body.append(floatingRoot);floatingRoot.append(body);probe();
   }else{
    target.append(body);floatingRoot.remove();inView=false;
   }
@@ -200,7 +232,7 @@ function flight(target,body,preferences,probe){
   notice.textContent=title+(pct===null?'…':' · '+pct+'%')+'\n操作期间请尽量暂停编辑';
   bird.title=title||'迁徙 · 点击打开，拖动定位';
  }
- show.cfg=()=>cfg;return show;
+ show.open=()=>{if(!floating)toggle();};show.cfg=()=>cfg;return show;
 }
 // Short-lived server session. Only an opt-in browser credential survives a refresh.
 async function credential(id,value){
@@ -236,12 +268,29 @@ function mount(){
  const outer=drawer('迁徙','v'+version),panel=outer.root;panel.id='migration-a1';
  const body=make('div','mg-shell'),connectionUI=connection(body);
  outer.root.onExpand=()=>connectionUI.probe();
- const sections=['迁徙首页','备份管理','加密仓库','迁徙管理','系统设置','洄游 · 时光机','云端备份'].map((name,i)=>drawer(name,'',i===0));
+ const sections=['迁徙首页','备份管理','加密仓库','迁徙管理','系统设置','洄游 · 时光机','云端备份','本机航标','跨设备迁徙'].map((name,i)=>drawer(name,'',[0,4,5,7,8].includes(i)));
  for(const section of sections)body.append(section.root);
  const [home,backups,vaultsUI,transfer,settings]=sections.map(d=>d.content);
  const prefs=make('div'),device=make('div'),diagnostics=make('details','mg-group'),report=make('div');
  diagnostics.append(make('summary','','诊断报告'),report);
  settings.append(device,prefs,diagnostics);
+ const nav=make('nav','mg-nav'),view=make('div','mg-view');
+ const pages=[[0,2,1],[5],[7,6],[8,3],[4]],labels=['首页','洄游','航标','迁徙','设置'];
+ const pref='nest.nav6';
+ const browserPref=(store,k,v)=>{try{if(v===undefined)return window[store]?.getItem(k);window[store]?.setItem(k,v);}catch{}};
+ let page=-1;
+ function navigate(n){
+  if(page>=0)browserPref('sessionStorage',pref+page,String(view.scrollTop));
+  page=n;browserPref('localStorage',pref,String(n));
+  sections.forEach((s,i)=>s.root.hidden=!pages[n].includes(i));
+  Array.from(nav.children).forEach((el,i)=>el.setAttribute('aria-current',String(n===i)));
+  const main=sections[pages[n][0]];
+  if(!main.isOpen())main.expand();
+  view.scrollTop=Number(browserPref('sessionStorage',pref+n))||0;
+ }
+ view.append(...body.children);body.append(nav,view);
+ labels.forEach((name,i)=>nav.append(control(name,()=>navigate(i))));
+ navigate(Math.max(0,Math.min(4,Math.floor(Number(browserPref('localStorage',pref)))||0)));
  const show=flight(outer.content,body,prefs,connectionUI.probe);show();
  const action=control('开始扫描',null,'mg-wide'),save=control('导出报告',null,'mg-wide');
  save.disabled=true;
@@ -250,14 +299,14 @@ function mount(){
  home.append(action,status,overview,quick);
  let result,token,historyGroup,cleanup=()=>{};
  function jump(i,el){
-  sections[i].expand();
+  navigate(pages.findIndex(a=>a.includes(i)));sections[i].expand();
   if(el?.tagName==='DETAILS')el.open=true;
   setTimeout(()=>el?.scrollIntoView({block:'nearest'}),350);
  }
  function clear(){
   cleanup();cleanup=()=>{};historyGroup=null;quick.hidden=true;
-  for(const parent of [backups,vaultsUI,transfer,device,overview,report,sections[5].content,sections[6].content])parent.replaceChildren();
-  for(const parent of [backups,vaultsUI,transfer,device,sections[5].content,sections[6].content])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
+  for(const parent of [backups,vaultsUI,transfer,device,overview,report,sections[5].content,sections[6].content,sections[7].content,sections[8].content])parent.replaceChildren();
+  for(const parent of [backups,vaultsUI,transfer,device,sections[5].content,sections[6].content,sections[7].content,sections[8].content])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
  }
  function group(label,open=false,parent=report){
   const item=make('details','mg-group');item.open=open;
@@ -296,9 +345,9 @@ function mount(){
   d.append(make('div',changed?'mg-warn':'mg-note',changed?'标记与本机登记不一致，可能复制或移动过。快照已暂停。确认后将为此副本生成新身份。':bound?'本机 ID · '+dev.id:'首次登记会在当前用户目录写入随机 ID 标记，名称和偏好只存于本机主目录。'),name);
   let actions=[],foreground=false;
   async function api(op,body){
-   const task={archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
+   const task={cloudApply:'同步中，请暂停编辑',cloudPlan:'比较航标',timeBeaconCreate:'创建航标',timeRollback:'同步回退',storeMove:'迁移并校验',archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
    let active=true,poll,success=false,skipped=false;
-   const tracked=r.time42&&['timeCapture','timeRestore','timeMove'].includes(body.op);
+   const tracked=r.time42&&['timeCapture','timeRestore','timeMove','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op);
    if(task){
     foreground=true;show(task);
     if(op==='vault')poll=setInterval(async()=>{
@@ -408,7 +457,7 @@ function mount(){
    for(const parent of [vaultsUI,crypt,snapshots,create,bin])parent.append(control('请先登记本机',()=>jump(4,d),'mg-wide'));
    return;
   }
-  snapshots.append(make('div','mg-note','按当前勾选范围创建明文副本。只在酒馆空闲时执行，快照不会自动清理。位置为系统用户主目录下的 .migratory-nest/'+r.scope+'/'));
+  snapshots.append(make('div','mg-note','按当前勾选范围创建明文副本。只在酒馆空闲时执行，快照不会自动清理。实际路径见设置中的归巢存储位置。'));
   const list=make('div'),empty=make('div','mg-note','暂无明文快照');snapshots.append(empty);
   function addSnap(s){
    empty.hidden=true;const entry=make('div','mg-snap');
@@ -464,7 +513,7 @@ function mount(){
   gate.append(lab,note('仅在可信浏览器使用。同源扩展可能使用本机凭据。空闲自动锁定时间（1–60 分钟）'));
   const mins=field(gate,'分钟','number');mins.value='15';mins.min='1';mins.max='60';
   function locked(){
-   clearTimeout(timer);session=null;historyGeneration++;cloudRows.replaceChildren();cloudHome.querySelectorAll('input[type=password]').forEach(i=>i.value='');intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
+   clearTimeout(timer);session=null;for(const i of [7,8])sections[i].content.replaceChildren(note("请先解锁加密仓库"));storage6.replaceChildren();historyGeneration++;cloudRows.replaceChildren();cloudHome.querySelectorAll('input[type=password]').forEach(i=>i.value='');intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
    room.querySelectorAll('input').forEach(i=>i.value='');
   }
   const recentProtection=note('正在读取保护状态…'),diagnostics=make('details','mg-group');
@@ -592,7 +641,7 @@ function mount(){
      if(mode==='local'&&state.cloudConfigured)await call('cloudPause');
      let local;
      for(let i=0;i<8;i++){
-      try{local=await call('timeCapture');break;}
+      try{local=await call('timeCapture',{exit:true});break;}
       catch(e){if(!e.message.includes('已有任务')||i===7)throw e;await pause5(500);checkSession();}
      }
      if(!local.task42||local.task42.skipped||local.task42.failed||!local.task42.count)throw Error('本地保护未完整完成');
@@ -617,6 +666,156 @@ function mount(){
     return true;
    }
   };
+  if(!r.alpha6)for(const i of [7,8])sections[i].content.replaceChildren(note('请更新归巢至 Alpha 6 并重启酒馆。'));
+  const storage6=make('div');device.append(storage6);
+  async function six(start=false){
+   const a=sections[7].content,m=sections[8].content,key=local+':six:'+session.id;
+   const state=await call('timeBeaconStatus'),loc=await call('storeInfo'),o=state.opts;
+   const cfg=JSON.parse(browserPref('localStorage',key)||'{}'),persist=()=>browserPref('localStorage',key,JSON.stringify(cfg));
+   const describe=p=>(p.name||'自动航标')+' · '+new Date(p.at).toLocaleString()+' · '+p.count+' 项 · '+fmt(p.bytes);
+   const pick=(parent,keys,selected)=>{
+    const set=new Set(selected);
+    for(const k of keys)parent.append(switchRow(k,set.has(k),on=>on?set.add(k):set.delete(k)));
+    return ()=>[...set];
+   };
+   storage6.replaceChildren();
+   const folder=group('归巢存储位置',false,storage6);
+   folder.append(note(loc.dir),note('本机整库含凭据和明文快照，请选私人磁盘。单独指定的洄游目录保持原位。'));
+   if(loc.old){
+    folder.append(note('保留副本 · '+loc.old));
+    button(folder,'清理旧目录',async()=>{
+     if(!await ask('确认新位置可用，永久删除未变化的旧目录？'))return;
+     await call('storeClean',{confirm:true});locked();return '已清理，请重新扫描';
+    });
+   }else{
+    const target=field(folder,'本机绝对路径，例如 D:\\Migratory-Nest','text');
+    button(folder,'复制并校验整库',async()=>{
+     if(!target.value.trim()||!await ask('暂停保护并复制到新位置？旧目录会保留。完成后请重新扫描。'))return;
+     await call('storeMove',{target:target.value.trim(),confirm:true});locked();return '已切换位置，请重新扫描';
+    });
+   }
+   a.replaceChildren(note('航标记录此刻的文件清单。上传校验完成后，另一台设备才能读取。'));
+   const rules=group('范围与触发时机',false,a);
+   rules.append(switchRow('自动备份后创建',o.auto,v=>o.auto=v),switchRow('候鸟退出保护时创建',o.exit,v=>o.exit=v),
+    switchRow('跟随洄游 · '+state.keys.join('、'),o.follow,v=>o.follow=v));
+   const presets=select5(rules,[['','独立范围 · 自定义'],...o.presets.map((x,i)=>[String(i),x.name])]);
+   const choices=make('div','mg-choices');rules.append(choices);
+   const all=[...new Set([...r.folders.filter(f=>f.selectable).map(f=>f.key),'chats','group chats','@personas','@regex','@extensions',...o.keys,...o.presets.flatMap(x=>x.keys)])];
+   let selected;
+   presets.onchange=()=>{choices.replaceChildren();selected=pick(choices,all,o.presets[presets.value]?.keys||(o.follow?state.keys:o.keys));};
+   presets.onchange();
+   const preset=field(rules,'另存范围名称（可选）','text');
+   button(rules,'保存航标设置',async()=>{
+    o.keys=selected();const name=preset.value.trim();
+    if(name)o.presets=[...o.presets.filter(p=>p.name!==name),{name,keys:o.keys}];
+    await call('timeBeaconSave',{options:o});await six();return '已保存，独立范围需关闭跟随';
+   });
+   a.append(note('当前范围 · '+(o.follow?state.keys:o.keys).join('、')));
+   const name=field(a,'航标名称 · 填写后永久保留','text');
+   button(a,'创建本机航标',async()=>{
+    const p=await call('timeBeaconCreate',{name:name.value});await six();return '本机已校验 · '+describe(p);
+   });
+   button(a,'上传航标和洄游历史',async()=>{presentCloud(await call('cloudPush'));void monitor();return '已提交，请等待云端校验';});
+   for(const p of state.points){const item=group(describe(p),false,a);item.append(note(p.keys.join('、')));}
+   m.replaceChildren(note('从另一台设备拉取到本机。请先结束生成和编辑，迁徙完成后刷新酒馆。'));
+   if(state.undo){
+    m.append(note((state.undo.pending?'上次任务中断 · ':'最近回退点 · ')+new Date(state.undo.at).toLocaleString()+' · '+state.undo.count+' 项'));
+    button(m,'回退上次迁徙',async()=>{
+     if(!await ask('撤销上一次迁徙？遇到新编辑会暂停。'))return;
+     await call('timeRollback');await six();return '已回退，请刷新酒馆';
+    });
+   }
+   const startup=select5(m,[['ask','启动检查并询问'],['manual','仅手动检查'],['auto','已授权设备 · 无冲突自动增量']]);
+   startup.value=cfg.start||'ask';startup.onchange=()=>{cfg.start=startup.value;persist();};
+   m.append(note('启动检查需要打开酒馆自动扫描并解锁仓库。自动增量只使用手动迁徙成功的来源和范围。'));
+   const results=make('div');
+   async function discover(initial){
+    results.replaceChildren();
+    const {folders}=await call('driveList');
+    let count=0;
+    for(const f of folders.filter(x=>x.name.startsWith('Nest5-'+session.id+'-')&&!x.name.endsWith(dev.id))){
+     const {device:peer,points}=await call('cloudBeacons',{remote:f.id});
+     if(!points.length)continue;
+     count++;
+     const box=group(peer.name+' · '+peer.id.slice(-8),true,results);
+     const point=select5(box,points.map(p=>[p.id,describe(p)]));
+     const detail=make('div');box.append(detail);
+     function renderPoint(){
+      const p=points.find(x=>x.id===point.value);
+      detail.replaceChildren();
+      const known=cfg.remote===f.id;
+      const selected=pick(detail,p.keys,known?p.keys.filter(k=>cfg.keys.includes(k)):p.keys);
+      const mode=select5(detail,[['keep','覆盖同名 · 保留本机独有'],['mirror','镜像 · 独有文件移入回退点'],['increment','增量 · 比较双方变化']]);
+      const ignore=field(detail,'设备专属扩展 · 如 全局/abc，英文逗号分隔','text');ignore.value=cfg.ignore||'';
+      const output=make('div');
+      async function preview(automatic=false){
+       output.replaceChildren();
+       const args={remote:f.id,point:p.id,keys:selected(),mode:mode.value,ignore:ignore.value.split(',').map(s=>s.trim()).filter(Boolean)};
+       const plan=await call('cloudPlan',args),al=plan.alignment;
+       const counts={};for(const x of plan.changes)counts[x.type]=(counts[x.type]||0)+1;
+       output.append(note('本机 '+al.local+' ← '+al.remote+' · 扩展差异 '+al.diff.length+' 项'),
+        make('b','',Object.entries(counts).map(([k,v])=>k+' '+v).join(' · ')||'文件一致'));
+       if(al.blocked){
+        const align=group('齐羽 · 请先统一环境',true,output);
+        align.append(note(al.eligible?'可参照来源设备，或两端更新至最新版。':'来源较旧或版本未知，禁止降级。请更新旧端并重建航标。'),
+         note('本机源码变化 '+al.patches.length+' 处，保留原文件。可暂不同步，继续编辑。'));
+        const list=group('查看扩展差异',false,align);
+        for(const d of al.diff)list.append(note(d.id+' · '+(d.local?.version||'缺少')+' ← '+(d.remote?.version||'缺少')+' · '+(d.remote?.source||'需单独核对')));
+        const target=select5(align,[...(al.eligible?[['source','以较新来源设备为基准']]:[]),['latest','全部更新到最新版']]);
+        const strategy=select5(align,[['git','GitHub 对应版本优先'],['config','只处理配置 · 程序自行对齐'],['direct','逐项直接传输']]);
+        const patch=select5(align,[['keep','保留源码修改，有修改时暂停'],['reapply','暂存可识别的修改并重放'],['stop','检查到补丁就停止']]);
+        align.append(note('停服后在酒馆根目录运行 node plugins/ST-Nest/align.mjs 计划文件。先预览，再按说明应用。仅使用自己生成的计划和可信代码。'));
+        button(align,'导出齐羽计划',async()=>{
+         if(patch.value==='stop'&&al.patches.length)return '请先处理本机源码修改';
+         const diff=[];
+         for(const d of al.diff){
+          const x=d.remote;
+          let consent=false;
+          if(strategy.value!=='config'&&x&&(strategy.value==='direct'||!x.source||!x.revision||x.dirty||d.local?.dirty)){
+           consent=await ask('允许单独传输 '+d.id.replace(/[<>&]/g,'')+' 的扩展文件？需要停服后手动导出并传送，拒绝则跳过。');
+          }
+          diff.push({...d,consent});
+         }
+         const plan={format:'nest6',...al,diff,target:target.value,patch:patch.value,strategy:strategy.value};
+         download(new Blob([JSON.stringify(plan,null,2)],{type:'application/json'}),'nest-align.json');
+         return '计划已导出，未更改程序。完成齐羽后请重启并重新扫描。';
+        });
+        button(align,'暂不同步，继续编辑',async()=>{output.replaceChildren();return '已保留当前环境';});
+       }
+       const files=group('查看逐项预览',false,output);
+       for(const c of plan.changes)files.append(note(c.type+' · '+c.rel));
+       if(al.blocked)return false;
+       const resolution=counts['冲突']?select5(output,[['','冲突需确认'],['local','冲突保留本机'],['source','冲突采用来源']]):null;
+       async function apply(auto){
+        if(!auto&&!await ask('按本次预览写入本机？会替换上次回退点。请暂停编辑，完成后刷新酒馆。'))return;
+        const {changed}=await call('cloudApply',{...args,token6:plan.token,automatic:auto,resolve:resolution?.value});
+        Object.assign(cfg,{remote:f.id,point:p.id,keys:args.keys,ignore:args.ignore.join(',')});persist();
+        await six();return '迁徙完成 · '+changed+' 项，请刷新酒馆';
+       }
+       if(automatic&&plan.baseline&&!resolution&&!plan.changes.some(c=>c.rel.startsWith('@'))&&!document.querySelector('.edit_textarea')&&!document.querySelector('#mes_stop')?.getClientRects().length&&!document.querySelector('#send_textarea')?.value){
+        notify(await apply(true));return true;
+       }
+       button(output,'确认本次迁徙',()=>apply(false));return false;
+      }
+      button(detail,'比较并预览',async()=>{await preview();});detail.append(output);
+      detail.onchange=event=>{if(!output.contains(event.target))output.replaceChildren();};
+      detail.onclick=e=>{if(e.target.closest('[role=switch]'))output.replaceChildren();};
+      return async()=>{
+       if(!initial||browserPref('sessionStorage',key+f.id)===p.id||known&&cfg.point===p.id)return;
+       browserPref('sessionStorage',key+f.id,p.id);
+       if(known&&startup.value==='auto'&&cfg.keys.every(k=>p.keys.includes(k))){
+        mode.value='increment';if(await preview(true))return;
+       }
+       if(await ask('另一台设备有新航标，打开迁徙查看？')){show.open();navigate(3);}
+      };
+     }
+     point.onchange=renderPoint;await renderPoint()();
+    }
+    if(!count)results.append(note('暂无其他设备的航标。请在来源端创建并上传，等待校验完成。'));
+   }
+   button(m,'查找其他设备的航标',async()=>{await discover(false);});m.append(results);
+   if(start&&startup.value!=='manual'&&(await call('driveStatus')).connected)await discover(true);
+  }
   function select5(parent,choices){
    const el=make('select','text_pole mg-name');
    for(const [value,t] of choices){const opt=make('option','',t);opt.value=value;el.append(opt);}
@@ -941,6 +1140,7 @@ function mount(){
    }
    render(out.items);await loaded5(minutes,!!(data.ticket||out.ticket));
    await loadTimeline();
+   if(r.alpha6)try{await six(true);}catch(e){notify(e.message,'warning');}
    if(out.ticket)try{await credential(local,{box:out.id,ticket:out.ticket,minutes});}
    catch{notify('浏览器无法保存凭据，下次请手动解锁。','warning');}
    return data.ticket?'':op==='new'?'已创建加密仓库':'已解锁仓库';
@@ -1006,8 +1206,8 @@ function mount(){
     });
     button(row,'直接导出到服务器磁盘',async()=>{
      const {name}=await call('disk',{archive});
-     const path='.migratory-nest/'+r.scope+'/encrypted/'+session.id+'/exports/'+name;
-     await new Popup(make('div','mg-export-path','已导出到系统用户主目录下的 '+path),POPUP_TYPE.TEXT).show();
+     const path=(r.alpha6?(await call('storeInfo')).dir:'.migratory-nest/'+r.scope)+'/encrypted/'+session.id+'/exports/'+name;
+     await new Popup(make('div','mg-export-path','已导出到 '+path),POPUP_TYPE.TEXT).show();
      return '';
     });
     button(row,'解密到独立快照',async()=>await ask('将在本机保留一份明文副本，继续？')?restored(await call('decrypt',{archive})):'已取消');
@@ -1096,7 +1296,7 @@ function mount(){
   const a=make('a');a.href=url;a.download='Migration-'+result.host.platform+'-'+Date.now()+'.json';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  };
- outer.content.append(body);target.append(panel);clear();
+ outer.content.append(control('打开迁徙面板',show.open,'mg-wide'),body);target.append(panel);clear();
  let start=false;try{start=localStorage.getItem('nest.autoScan4')==='1';}catch{}
  prefs.append(switchRow('打开酒馆自动扫描 · 可配合静默解锁',start,on=>{
   try{localStorage.setItem('nest.autoScan4',on?'1':'0');}catch{notify('无法保存浏览器偏好','warning');}

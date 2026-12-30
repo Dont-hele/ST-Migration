@@ -66,3 +66,24 @@
 /* Keep cloud paths, callback URLs and extension identifiers inside narrow drawers. */
 .mg-shell .mg-note,.mg-shell .mg-warn,.mg-shell .mg-group>summary{overflow-wrap:anywhere;white-space:pre-line;min-width:0}
 .mg-shell a.mg-wide{white-space:normal;text-align:center;overflow-wrap:anywhere}
+
+/* Alpha 6 • one shell shared by the settings drawer and the floating panel. */
+.mg-nav{display:flex;gap:.25em;padding:.3em 0;border-block-end:1px solid var(--mg-rule)}
+.mg-nav .menu_button{flex:1;min-width:0;min-height:42px;width:auto;margin:0;font:inherit;border:0;box-shadow:none;background:none;color:inherit;justify-content:center}
+.mg-nav [aria-current=true]{font-weight:700;background:color-mix(in srgb,var(--mg-accent) 16%,transparent);box-shadow:inset 0 -2px var(--mg-accent)}
+.mg-view{min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;max-height:68dvh;padding:.4em}
+.mg-float{top:calc(var(--top6) + var(--vh6)*.5);left:50%;right:auto;transform:translate(-50%,-50%);width:min(880px,94vw);height:calc(var(--vh6)*.84);max-height:var(--vh6);max-width:98vw;min-width:min(94vw,480px);min-height:min(270px,var(--vh6));resize:both;overflow:hidden;display:flex;flex-direction:column;padding:.5em .85em}
+.mg-handle{display:flex;justify-content:space-between;align-items:center;touch-action:none;font-weight:bold;padding-inline-start:.65em;user-select:none}
+.mg-float .mg-close{position:static;width:40px;height:40px;min-height:0;margin:0;font-size:1.35em;border:0;background:none;box-shadow:none}
+.mg-float .mg-shell{display:flex;min-height:0;flex:1;gap:.55em}
+.mg-float .mg-view{flex:1;max-height:none}
+.mg-float .mg-nav{flex-direction:column;width:7em;border:0;border-inline-end:1px solid var(--mg-rule);padding-right:.4em}
+.mg-float .mg-nav button{flex:0 0 auto}
+#extensionsMenu button[hidden].list-group-item{display:none!important}
+@media(max-width:700px){
+ .mg-float{resize:none;left:0;transform:none;top:calc(var(--top6) + var(--vh6)*(1 - var(--ratio6)));height:calc(var(--vh6)*var(--ratio6));min-height:0;width:100%;max-width:100%;padding:.3em .5em max(.35em,env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
+ .mg-float .mg-shell{flex-direction:column-reverse;gap:0}
+ .mg-float .mg-nav{flex-direction:row;width:auto;border:0;border-top:1px solid var(--mg-rule);padding:0}
+ .mg-float .mg-nav button{flex:1}
+ .mg-handle::before{content:"";position:absolute;left:44%;width:12%;height:4px;opacity:.35;background:currentColor;border-radius:4px;pointer-events:none}
+}
