@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.6';
+const version='0.1.0-alpha.6.1';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -119,7 +119,7 @@ function connection(body){
 
 function flight(target,body,preferences,probe){
  const key='migration.bird.v3';
- const defaults={ring:true,digits:true,autoRing:true,success:true,failure:true,autoHide:true,wand:false,progressOnly:true,show:true,size:46,alpha:88,snap:false,idle:false,notice:true,x:1,y:.68};
+ const defaults={outside:true,ring:true,digits:true,autoRing:true,success:true,failure:true,autoHide:true,wand:false,progressOnly:true,show:true,size:46,alpha:88,snap:false,idle:false,notice:true,x:1,y:.68};
  let cfg={...defaults};
  try{Object.assign(cfg,JSON.parse(localStorage.getItem(key)));}catch{}
  const save=()=>{try{localStorage.setItem(key,JSON.stringify(cfg));}catch{}};
@@ -156,10 +156,33 @@ function flight(target,body,preferences,probe){
   if(!gesture)return;
   gesture=null;if(cfg.height<.36){cfg.height=.84;toggle();}save();
  };
+ // Some themes render listboxes in a portal under body. Never detach the
+ // original select on pointerdown, before its option receives the click.
+ const menuSelector='select,option,optgroup,[role=combobox],[role=listbox],[role=option],[role=menu],[role=menuitem],[aria-haspopup],.select2-container,.select2-dropdown,.choices,.ts-dropdown,.ts-wrapper,[class*="dropdown" i],[class*="select-" i],[class*="-select" i],[popover],dialog,.popup,#toast-container,#extensionsMenu';
+ const pathOf=e=>e.composedPath?.()||[e.target];
+ const belongs=(e,node)=>pathOf(e).includes(node)||node.contains(e.target);
+ const menuEvent=e=>pathOf(e).some(el=>el?.matches?.(menuSelector))||!!e.target?.closest?.(menuSelector);
+ let outsideDown=false,selectOpen=false;
+ function inside(e){return belongs(e,floatingRoot)||belongs(e,bird);}
  document.addEventListener('pointerdown',e=>{
-  if(floating&&!floatingRoot.contains(e.target)&&!bird.contains(e.target)&&!e.target.closest('dialog,.popup,#toast-container,#extensionsMenu'))toggle();
+  outsideDown=false;
+  if(!floating)return;
+  if(inside(e)){selectOpen=menuEvent(e);return;}
+  if(selectOpen||menuEvent(e)){selectOpen=false;return;}
+  outsideDown=e.button===0&&!gesture&&e.isPrimary!==false;
  },true);
- document.addEventListener('keydown',e=>{if(floating&&e.key==='Escape'&&!document.querySelector('dialog[open]'))toggle();});
+ document.addEventListener('pointercancel',()=>{outsideDown=false;},true);
+ document.addEventListener('click',e=>{
+  const outside=outsideDown;outsideDown=false;
+  if(!floating||!outside||!cfg.outside||inside(e)||menuEvent(e))return;
+  if(e.target?.isConnected===false||e.defaultPrevented)return;
+  toggle();
+ },true);
+ document.addEventListener('keydown',e=>{
+  if(!floating||e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open]'))return;
+  if(selectOpen||menuEvent(e)){selectOpen=false;return;}
+  toggle();
+ });
  settings.append(make('summary','','悬浮小候鸟 · 仅此浏览器'));
  preferences.append(settings);document.body.append(bird,notice);
  let drag,skip=false,floating=false,label='';
@@ -182,7 +205,7 @@ function flight(target,body,preferences,probe){
  }
  function prefs(){
   settings.replaceChildren(make('summary','','悬浮小候鸟 · 仅此浏览器'));
-  for(const [k,t,min,max] of [['show','显示小候鸟'],['wand','显示魔棒入口'],['progressOnly','关闭图标时仍显示任务光环'],['ring','显示任务光环'],['digits','显示进度百分比'],['autoRing','显示自动保护光环'],['success','保护完成通知'],['failure','保护异常通知'],['autoHide','检测到新版候鸟时隐藏小候鸟'],['idle','空闲时隐藏'],['snap','松手贴边'],['notice','居中提醒暂停编辑'],['size','大小',32,76],['alpha','透明度',25,100]]){
+  for(const [k,t,min,max] of [['show','显示小候鸟'],['wand','显示魔棒入口'],['outside','点击面板外收起迁徙'],['progressOnly','关闭图标时仍显示任务光环'],['ring','显示任务光环'],['digits','显示进度百分比'],['autoRing','显示自动保护光环'],['success','保护完成通知'],['failure','保护异常通知'],['autoHide','检测到新版候鸟时隐藏小候鸟'],['idle','空闲时隐藏'],['snap','松手贴边'],['notice','居中提醒暂停编辑'],['size','大小',32,76],['alpha','透明度',25,100]]){
    if(!min){settings.append(switchRow(t,cfg[k],on=>{cfg[k]=on;place();save();}));continue;}
    const row=make('label','mg-pref',t),input=make('input');
    input.type='range';input.min=min;input.max=max;input.value=cfg[k];
@@ -191,7 +214,7 @@ function flight(target,body,preferences,probe){
   settings.append(control('重置位置与外观',()=>{cfg={...defaults};save();prefs();place();notify('已重置悬浮图标');}));
  }
  function toggle(){
-  floating=!floating;
+  outsideDown=false;selectOpen=false;floating=!floating;
   if(floating){
    viewport();document.body.append(floatingRoot);floatingRoot.append(body);probe();
   }else{
@@ -347,7 +370,7 @@ function mount(){
   async function api(op,body){
    const task={cloudApply:'同步中，请暂停编辑',cloudPlan:'比较航标',timeBeaconCreate:'创建航标',timeRollback:'同步回退',storeMove:'迁移并校验',archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
    let active=true,poll,success=false,skipped=false;
-   const tracked=r.time42&&['timeCapture','timeRestore','timeMove','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op);
+   const tracked=r.time42&&['timeCapture','timeRestore','timeMove','cloudPlan','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op);
    if(task){
     foreground=true;show(task);
     if(op==='vault')poll=setInterval(async()=>{
@@ -988,7 +1011,7 @@ function mount(){
     note((o.history?'洄游已开启':'洄游未开启')+' · '+(o.auto?'自动备份已开启':'自动备份未开启')+
      (state.checked?' · 最近检查 '+new Date(state.checked).toLocaleString():' · 未检查')));
    if(r.time42){timeHome.append(recentProtection,diagnostics);void monitor();}
-   if(state.skipped)timeHome.append(make('div','mg-warn',state.skipped+' 项格式异常或超过 96 MiB，未完整备份'));
+   if(state.skipped)timeHome.append(make('div','mg-warn',state.skipped+' 项文件异常或已变化，未完整备份'));
    if(state.over)timeHome.append(make('div','mg-warn','超过容量目标，已保留受保护记录。'));
    if((o.history||o.auto)&&!state.running)timeHome.append(make('div','mg-warn','保护任务未运行，请重新保存设置。'));
    if(state.issue)timeHome.append(make('div','mg-warn',state.issue));
