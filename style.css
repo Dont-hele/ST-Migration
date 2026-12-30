@@ -87,3 +87,15 @@
  .mg-float .mg-nav button{flex:1}
  .mg-handle::before{content:"";position:absolute;left:44%;width:12%;height:4px;opacity:.35;background:currentColor;border-radius:4px;pointer-events:none}
 }
+
+dialog.mg-relay-lock {
+ color: var(--SmartThemeBodyColor, #eee);
+ background: var(--SmartThemeBlurTintColor, #222);
+ backdrop-filter: blur(20px);
+ padding: 1.35rem; width: min(90vw, 28rem);
+ border: 1px solid currentColor; border-radius: 1.25rem;
+ line-height: 1.6; overflow-wrap: anywhere;
+}
+dialog.mg-relay-lock::backdrop { background: #0008; }
+dialog.mg-relay-lock .mg-wide { width:100%; margin-top: .75rem; }
+.mg-review {padding: .75rem; border-inline-start: 3px solid #cf9430;}
