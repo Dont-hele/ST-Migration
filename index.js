@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.4.2';
+const version='0.1.0-alpha.5';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -236,7 +236,7 @@ function mount(){
  const outer=drawer('迁徙','v'+version),panel=outer.root;panel.id='migration-a1';
  const body=make('div','mg-shell'),connectionUI=connection(body);
  outer.root.onExpand=()=>connectionUI.probe();
- const sections=['迁徙首页','备份管理','加密仓库','迁徙管理','系统设置','洄游 · 时光机'].map((name,i)=>drawer(name,'',i===0));
+ const sections=['迁徙首页','备份管理','加密仓库','迁徙管理','系统设置','洄游 · 时光机','云端备份'].map((name,i)=>drawer(name,'',i===0));
  for(const section of sections)body.append(section.root);
  const [home,backups,vaultsUI,transfer,settings]=sections.map(d=>d.content);
  const prefs=make('div'),device=make('div'),diagnostics=make('details','mg-group'),report=make('div');
@@ -256,8 +256,8 @@ function mount(){
  }
  function clear(){
   cleanup();cleanup=()=>{};historyGroup=null;quick.hidden=true;
-  for(const parent of [backups,vaultsUI,transfer,device,overview,report,sections[5].content])parent.replaceChildren();
-  for(const parent of [backups,vaultsUI,transfer,device,sections[5].content])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
+  for(const parent of [backups,vaultsUI,transfer,device,overview,report,sections[5].content,sections[6].content])parent.replaceChildren();
+  for(const parent of [backups,vaultsUI,transfer,device,sections[5].content,sections[6].content])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
  }
  function group(label,open=false,parent=report){
   const item=make('details','mg-group');item.open=open;
@@ -454,7 +454,7 @@ function mount(){
   gate.append(lab,note('仅在可信浏览器使用。同源扩展可能使用本机凭据。空闲自动锁定时间（1–60 分钟）'));
   const mins=field(gate,'分钟','number');mins.value='15';mins.min='1';mins.max='60';
   function locked(){
-   clearTimeout(timer);session=null;intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
+   clearTimeout(timer);session=null;historyGeneration++;cloudRows.replaceChildren();cloudHome.querySelectorAll('input[type=password]').forEach(i=>i.value='');intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
    room.querySelectorAll('input').forEach(i=>i.value='');
   }
   const recentProtection=note('正在读取保护状态…'),diagnostics=make('details','mg-group');
@@ -487,10 +487,10 @@ function mount(){
    if(reading){queued=queued||hint;return;}
    reading=true;clearTimeout(watchTimer);let delay=2000;
    try{
-    const {time}=await api('progress',{watch42:true,hint});
+    const {time,cloud}=await api('progress',{watch42:true,hint});
     if(stopped||!time)return;
-    renderProgress(time);
-    delay=time.active||hint?350:time.running?2200:10000;
+    renderProgress(time);presentCloud(cloud);
+    delay=time.active||hint||cloud?.active?350:time.running||cloud?.enabled?2200:10000;
    }catch{
     if(!stopped){recentProtection.textContent='保护状态暂不可用，请重新扫描';if(autoActive&&!foreground)show();autoActive=false;}
     delay=12000;
@@ -509,7 +509,7 @@ function mount(){
    }
    hooks.push(()=>clearTimeout(throttle));void monitor();
   }
-  cleanup=()=>{stopped=true;clearTimeout(watchTimer);for(const off of hooks)off();clearTimeout(timer);session=null;};
+  cleanup=()=>{if(window.__nest5===exitBridge)delete window.__nest5;stopped=true;clearTimeout(watchTimer);for(const off of hooks)off();clearTimeout(timer);session=null;};
   function renew(){
    clearTimeout(timer);if(session)timer=setTimeout(locked,session.minutes*60000);
   }
@@ -519,6 +519,203 @@ function mount(){
    catch(e){if(e.message.includes('已锁定'))locked();throw e;}
    finally{renew();}
   };
+    // Only counters go to the native exit sheet. Never expose passwords or tokens.
+  const cloudHome=sections[6].content,cloudLine=note('云端 · 未连接'),cloudDetail=note(''),cloudRows=make('div');
+  let drive={},cloudBusy=false,historyGeneration=0,armed=false;
+  const pause5=n=>new Promise(resolve=>setTimeout(resolve,n));
+  function presentCloud(c){
+   if(!c)return;
+   if(session&&c.devices?.length){
+    try{
+     const k=local+':peers:'+session.id;
+     const known=JSON.parse(localStorage.getItem(k)||'[]');
+     const fresh=c.devices.filter(id=>!known.includes(id));
+     if(fresh.length){notify('发现同仓库的其他设备备份 · '+fresh.map(i=>i.slice(-8)).join('、'),'info');localStorage.setItem(k,JSON.stringify([...known,...fresh]));}
+    }catch{}
+   }
+   const prev=drive;drive={...drive,...c,active:!!c.active,error:c.error||'',enabled:!!c.enabled};
+   const msg=c.active?'上传校验 '+c.done+'/'+c.total:c.error||(!c.enabled?(drive.connected?'已连接 · 备份未启动':'未连接'):
+    '待上传 '+c.pending+' 项 · '+fmt(c.bytes)+(c.at?' · 最近校验 '+new Date(c.at).toLocaleString():' · 尚未上传')+(c.approval?' · '+c.approval+' 项待确认删除':''));
+   cloudLine.textContent='Google Drive · '+msg;cloudDetail.textContent=msg;
+   cloudLine.className=cloudDetail.className=c.error||c.pending?'mg-warn':'mg-note';
+   if(!foreground&&c.active){
+    show('上传云端',c.total?c.done/c.total:null,2,true);cloudBusy=true;
+   }else if(!foreground&&(cloudBusy||c.at&&prev.at&&prev.at!==c.at||c.error&&c.error!==prev.error)){
+    cloudBusy=false;
+    if(c.enabled){
+     show(c.error?'等待补传':'云端已校验',1,c.error?6:5,true);
+     if(c.error?show.cfg().failure:show.cfg().success)notify(c.error||'云端备份校验通过',c.error?'error':'success');
+    }else show();
+   }
+  }
+  const exitBridge={
+   result:'idle',
+   status(){return !session?'locked':!armed&&!drive.enabled?'off':drive.enabled?'cloud:'+(drive.pending||0):'local';},
+   start(mode){
+    if(!session||!['local','full'].includes(mode)||this.result==='busy'||action.disabled)return false;
+    this.result='busy';
+    const handle=session.handle;
+    const checkSession=()=>{if(stopped||session?.handle!==handle)throw Error('仓库连接已变化');};
+    const protect=async()=>{
+     const ctx=window.SillyTavern?.getContext?.();
+     if(document.querySelector('.edit_textarea')||document.querySelector('#send_textarea')?.value?.trim()||(typeof ctx?.isGenerating==='function'?ctx.isGenerating():ctx?.isGenerating)===true)throw Error('请先结束生成、保存编辑并处理草稿');
+     const changes=()=>JSON.stringify((window.SillyTavern?.getContext?.()||ctx)?.chat?.map(m=>[m.mes,m.swipe_id]));
+     const before=changes();
+     if(ctx?.chat?.length&&typeof ctx.saveChat==='function')await ctx.saveChat();
+     await pause5(450);checkSession();
+     const state=await call('timeStatus');
+     if(!state.opts.keys.length)throw Error('请设置洄游范围');
+     if(mode==='local'&&state.cloudConfigured)await call('cloudPause');
+     let local;
+     for(let i=0;i<8;i++){
+      try{local=await call('timeCapture');break;}
+      catch(e){if(!e.message.includes('已有任务')||i===7)throw e;await pause5(500);checkSession();}
+     }
+     if(!local.task42||local.task42.skipped||local.task42.failed||!local.task42.count)throw Error('本地保护未完整完成');
+     checkSession();
+     if(mode==='full'&&state.cloudConfigured){
+      const current=await call('driveStatus');
+      if(!current.enabled)throw Error('请重新连接云端并解锁');
+      if(!current.active)await call('cloudPush');
+      for(let n=0;n<960;n++){
+       await pause5(600);checkSession();
+       const {cloud:c}=await api('progress',{watch42:true});presentCloud(c);
+       if(!c?.enabled||c.error)throw Error('尚未确认云端备份');
+       if(!c.active&&!c.pending&&c.at)break;
+       if(n===959||!c.active&&c.pending)throw Error('仍有待上传的变化');
+      }
+     }
+     checkSession();
+     if(changes()!==before||document.querySelector('.edit_textarea')||document.querySelector('#send_textarea')?.value?.trim())throw Error('聊天仍有改动，请再次保存');
+    };
+    protect().then(()=>{this.result='ok';},e=>{this.result='failed';notify(e.message,'error');});
+    return true;
+   }
+  };
+  function select5(parent,choices){
+   const el=make('select','text_pole mg-name');
+   for(const [value,t] of choices){const opt=make('option','',t);opt.value=value;el.append(opt);}
+   el.value=choices[0]?.[0]||'';parent.append(el);return el;
+  }
+  function configureCloud(){
+   cloudHome.replaceChildren(cloudDetail);
+   overview.append(cloudLine,control('云端备份与找回',()=>jump(6,cloudHome),'mg-wide'));
+   const authBox=group('连接 Google Drive',true,cloudHome);
+   authBox.append(note('仅请求 drive.file。凭据保存在归巢本机目录。请在自己的设备上授权，勿分享凭据或授权链接。'));
+   const client=filePicker(authBox,'导入个人 OAuth 客户端 JSON','.json');
+   authBox.append(note('个人 Web 客户端回调地址为 http://127.0.0.1:43871/nest5 。使用同一项目连接其他设备。'));
+   const link=make('a','menu_button mg-wide','在系统浏览器授权（3 分钟有效）');
+   link.hidden=true;link.rel='noreferrer noopener';link.target='_blank';
+   const authorize=async own=>{
+    const file=client.files?.[0];let data;
+    if(own){if(!file||file.size>32768)return '请选择个人 OAuth JSON';data=JSON.parse(await file.text());client.resetFile();}
+    const {url}=await api('vault',{op:'driveBegin',client:data});
+    if(!url.startsWith('https://accounts.google.com/'))throw Error('授权地址异常');
+    link.href=url;link.hidden=false;return '请点击授权链接，完成后返回刷新';
+   };
+   const standard=control('统一授权 · 检测配置中',async()=>{try{notify(await authorize(false));}catch(e){notify(e.message,'error');}},'mg-wide');standard.disabled=true;authBox.append(standard);
+   button(authBox,'使用个人客户端连接',()=>authorize(true));authBox.append(link);
+   const refresh=async()=>{
+    const c=await api('vault',{op:'driveStatus'});presentCloud(c);
+    standard.disabled=!c.standard||r.host.platform==='android';standard.textContent=standard.disabled?'统一授权 · 暂不可用，请使用个人配置':'统一授权 · 电脑端';
+    if(c.connected)link.hidden=true;
+    if(c.enabled){mode.value=c.mode;interval.value=String(c.minutes);policy.value=c.policy;days.value=c.days;}
+   };
+   button(authBox,'刷新云端状态',refresh);
+   button(authBox,'断开本机授权',async()=>{
+    if(!await ask('移除本机授权记录并暂停上传？云端文件会保留。如需撤销授权，请同时前往 Google 账号管理。'))return;
+    await api('vault',{op:'driveDisconnect'});link.hidden=true;cloudRows.replaceChildren();await refresh();return '本机已断开';
+   });
+   const prefs5=group('上传与删除策略',false,cloudHome);
+   prefs5.append(note('仅上传本仓库洄游历史。首次开启包含已有历史。智能模式静置 30 秒上传，连续编辑最长等 5 分钟，锁定和珍藏优先。'));
+   const mode=select5(prefs5,[['smart','智能上传'],['instant','实时上传'],['interval','定时上传'],['manual','仅手动']]);
+   const interval=select5(prefs5,[15,1,5,30,60].map(n=>[String(n),'定时 · '+n+' 分钟']));
+   const policy=select5(prefs5,[['trash','本机删除后移入云端回收站'],['keep','保留云端历史'],['confirm','确认后同步删除']]);
+   prefs5.append(note('回收站保留天数（1–3650）。保护中的版本会保留。过期清理在上传时执行。'));
+   const days=field(prefs5,'回收站天数','number');days.value='30';
+   button(prefs5,'启用并保存云端备份',async()=>{
+    if(!session)return '请先解锁加密仓库';
+    if(!await ask('将本仓库洄游历史、设备和扩展清单加密上传至已授权的 Google Drive？请先确认密码足够强且恢复码已妥善保存。'))return;
+    presentCloud(await call('cloudSettings',{enabled:true,mode:mode.value,minutes:+interval.value,policy:policy.value,days:+days.value}));
+    return '已启用，首次可点击立即上传';
+   });
+   button(prefs5,'停用本仓库云备份',async()=>{
+    if(!await ask('停止上传并解除待传项的本地清理保护？'))return;
+    presentCloud(await call('cloudSettings',{enabled:false}));return '已停用';
+   });
+   button(cloudHome,'立即上传洄游历史',async()=>{
+    presentCloud(await call('cloudPush'));void monitor();return '已提交任务，请查看云端状态';
+   });
+   button(cloudHome,'查看待传队列',async()=>{
+    const {items}=await call('cloudQueue');cloudRows.replaceChildren(note('待传 · 最多展示 100 项'),...items.map(i=>note(i.rel+' · '+fmt(i.size))));
+   });
+   button(prefs5,'确认同步删除',async()=>{
+    await refresh();if(!drive.approval)return '暂无待确认删除';
+    const {items}=await call('cloudDeletes');
+    if(!items.length||!await ask('从本设备云端索引移除这些版本？操作无法在迁徙中撤销。\n'+items.join('\n')))return;
+    presentCloud(await call('cloudPush',{confirm:true,items}));return '已提交删除确认';
+   });
+   const browse=group('归巢 · 找回我的数据',true,cloudHome);
+   browse.append(note('先发现同一 Google 项目下的设备备份。新设备可用原密码或恢复码找回仓库，再解锁查看历史。'));
+   const remote=select5(browse,[]);
+   button(browse,'发现云端仓库与设备',async()=>{
+    const {folders}=await api('vault',{op:'driveList'});remote.replaceChildren();cloudRows.replaceChildren();
+    for(const f of folders){const opt=make('option','',f.name.slice(6,14)+' · 设备 '+f.name.slice(-12));opt.value=f.id;remote.append(opt);}
+    return '找到 '+folders.length+' 份设备备份';
+   });
+   const join=group('在新设备找回仓库',false,browse),read=secret(join);
+   button(join,'验证并找回仓库',async()=>{
+    if(!remote.value)return '请先选择云端仓库';
+    const {id}=await api('vault',{op:'driveJoin',remote:remote.value,...await read()});
+    option(id);choose.value=id;return '仓库已找回，请在加密仓库解锁后再查看云端历史';
+   });
+   const search=field(browse,'搜索云端角色或文件','search');
+   const align=group('齐羽 · 环境检查',false,browse);
+   const style=select5(align,[['smart','智能一致 · 排除专属扩展'],['strict','严格一致'],['custom','仅检查指定扩展']]);
+   const exceptions=field(align,'专属或指定扩展目录名，用英文逗号分隔','text');
+   const alignment=note('仅比较，不自动更改酒馆或覆盖数据。');align.append(alignment);
+   async function browsePage(trash,offset){
+    const generation=++historyGeneration,chosen=remote.value;
+    if(!chosen||!session)return '请先选择设备并解锁对应仓库';
+    const res=await call('cloudHistory',{remote:chosen,trash,offset,q:search.value});
+    if(!session||generation!==historyGeneration)return;
+    const names=new Set(exceptions.value.split(',').map(x=>x.trim()));
+    const keep=x=>style.value==='strict'||(style.value==='smart'?!names.has(x.id):names.has(x.id));
+    const map=list=>new Map(list.filter(keep).map(x=>[x.scope+'/'+x.id,[x.version,x.source,x.revision].join(' ')]));
+    const a=map(r.addons),b=map(res.env?.addons||[]),diff=[...new Set([...a.keys(),...b.keys()])].filter(k=>a.get(k)!==b.get(k));
+    alignment.textContent='酒馆 '+r.host.version+' ↔ '+(res.env?.host?.version||'未知')+' · 扩展差异 '+diff.length+' 项 '+diff.join('、');
+    cloudRows.replaceChildren(note(res.device.name+' · '+new Date(res.at).toLocaleString()+' · '+res.total+' 项'));
+    for(const i of res.items){
+     const g=group((i.pin?'★ ':'')+i.rel+' · '+new Date(i.at).toLocaleString(),false,cloudRows);
+     button(g,'校验并找回至本地洄游',async()=>{
+      if(!await ask('找回到独立的本地历史版本？不会覆盖酒馆当前文件。'))return;
+      await call('cloudRecover',{remote:chosen,entry:i.id});await timeline();return '找回完成，已锁定在本地洄游';
+     });
+    }
+    if(offset)button(cloudRows,'上一页',()=>browsePage(trash,offset-25));
+    if(offset+25<res.total)button(cloudRows,'下一页',()=>browsePage(trash,offset+25));
+   }
+   button(browse,'查看云端历史',()=>browsePage(false,0));
+   button(browse,'查看云端回收站',()=>browsePage(true,0));
+   browse.append(cloudRows);
+   const tune=group('本机解锁偏好',false,room);
+   const idle=field(tune,'空闲锁定分钟数（1–60）','number');idle.min='1';idle.max='60';
+   let keep=false;
+   const silent=switchRow('记住本机并静默解锁',false,x=>{keep=x;});tune.append(silent);
+   button(tune,'保存解锁偏好',async()=>{
+    if(!Number.isInteger(+idle.value)||+idle.value<1||+idle.value>60)return '请输入 1–60 分钟';
+    const data=await call('preferences5',{minutes:+idle.value,remember:keep});
+    session.minutes=data.minutes;renew();
+    await credential(local,data.ticket?{box:session.id,ticket:data.ticket,minutes:data.minutes}:null);
+    info.textContent=info.textContent.replace(/空闲 .* 分钟后锁定/,'空闲 '+data.minutes+' 分钟后锁定');
+    return '本机解锁偏好已保存';
+   });
+   window.__nest5=exitBridge;
+   awaitReady5=refresh;
+   return async(minutes,on)=>{idle.value=minutes;keep=on;silent.setOn(on);cloudRows.replaceChildren();alignment.textContent='选择设备后查看云端历史，检查环境差异。';await refresh().catch(()=>{});};
+  }
+  let awaitReady5;const loaded5=r.cloud5?configureCloud():()=>{};
+
   const timeHome=sections[5].content;
   const intro=()=>timeHome.replaceChildren(note(r.time4?'请先解锁加密仓库。若开启了锁定后继续保护，归巢会保留后台任务。':'请更新归巢到 Alpha 4 并重启酒馆。'));
   intro();
@@ -527,7 +724,7 @@ function mount(){
    if(!r.time4||!session)return;
    const state=await call('timeStatus');
    if(!session)return;
-   const o=state.opts;
+   const o=state.opts;armed=!!(o.history||o.auto||state.cloudConfigured);
    timeHome.replaceChildren();
    const parts=make('div'),detail=make('div'),list=make('div');
    timeHome.append(note('本机加密历史 · '+state.count+' 项 · '+fmt(state.bytes||0)),
@@ -560,10 +757,10 @@ function mount(){
     note('开启后，归巢在内存中保留保护密钥，直到主动锁定、切换仓库或关闭酒馆。关闭此选项时空闲锁定也会停止记录。重启后需解锁。'));
    const retention=group('本地清理与云端偏好',false,config);
    const numbers={};
-   for(const [k,title] of [['days','本地保留天数（0 永久）'],['cap','本地内容容量 MiB（0 不限）'],['cloudDays','云端保留天数（0 永久，仅预存偏好）']]){
+   for(const [k,title] of [['days','本地保留天数（0 永久）'],['cap','本地内容容量 MiB（0 不限）'],['cloudDays','云端保留天数（0 永久）']]){
     retention.append(note(title));const el=field(retention,title,'number');el.value=String(o[k]);el.min='0';el.max='1000000';numbers[k]=el;
    }
-   retention.append(note('时间、容量任一超限时清理旧版。最近有效版本、最新备份、珍藏和已锁定记录受保护。当前没有云端上传。'));
+   retention.append(note('时间、容量任一超限时清理旧版。最近有效版本、最新备份、珍藏和已锁定记录受保护。仅在另行启用云端备份后上传，回收站按单独期限清理。'));
    button(config,'保存保护设置',async()=>{
     o.minutes=Number(minutes.value);
     for(const [k,el] of Object.entries(numbers)){if(String(el.value).trim()==='')throw Error('请填写保留参数');o[k]=Number(el.value);}
@@ -684,7 +881,7 @@ function mount(){
     await new Popup(card,POPUP_TYPE.TEXT,null,{okButton:'已保存，关闭'}).show();
     card.replaceChildren();renew();
    }
-   render(out.items);
+   render(out.items);await loaded5(minutes,!!(data.ticket||out.ticket));
    try{await timeline();}catch{intro();timeHome.append(make('div','mg-warn','洄游暂不可用，请检查历史目录和校验状态。'));}
    if(out.ticket)try{await credential(local,{box:out.id,ticket:out.ticket,minutes});}
    catch{notify('浏览器无法保存凭据，下次请手动解锁。','warning');}
@@ -780,7 +977,7 @@ function mount(){
   });
   await (async()=>{
    try{
-    const {vaults}=await api('vault',{op:'vaults'});vaults.forEach(option);
+    const {vaults}=await api('vault',{op:'vaults'});vaults.forEach(option);await awaitReady5?.().catch(()=>{});
     const saved=await credential(local).catch(()=>null);
     if(saved&&vaults.includes(saved.box)&&!session)await enter('unlock',saved);
    }catch(e){info.textContent=e.message;notify(e.message,'error');}
