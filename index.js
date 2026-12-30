@@ -51,7 +51,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7.5';
+const version='0.1.0-alpha.7.6';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -399,6 +399,7 @@ function mount(){
        const a=state.time?.active;
        if(active&&a){
         if(body.op==='cloudShelf'&&body.cmd==='publish')paintPublish(a);
+        if(body.op==='cloudShelf'&&body.cmd==='apply')paintReceive(a);
         show(a.pausedAt?'发布已暂停':task,a.stage===2&&a.total?a.done/a.total:null,a.stage);
        }
        return;
@@ -1035,8 +1036,17 @@ function mount(){
     const errors=[];let done=0;
     relayBusy=true;
     try{
+     const names=new Set();
      for(const x of list){
-      if(editing()||relayPlan!==plan)throw Error('接力状态变化，请重新检查');
+      const name=x.remote.id.normalize('NFC').toLowerCase();
+      if(names.has(name))throw Error('存在同名扩展，请分开处理');
+      names.add(name);
+     }
+     let next=0,stale=false;
+     async function worker(){
+      while(next<list.length){
+      if(editing()||relayPlan!==plan){stale=true;return;}
+      const x=list[next++];
       progress.textContent='正在处理 · '+label(x);
       try{
        if(x.local){
@@ -1047,7 +1057,10 @@ function mount(){
        }else await nativeExtension('install',x.remote,x.remote.branch,true);
        done++;
       }catch{errors.push(label(x));}
+      }
      }
+     await Promise.all(Array.from({length:Math.min(list.length,8)},worker));
+     if(stale)throw Error('接力状态变化，请重新检查');
     }finally{relayBusy=false;}
     progress.textContent='原生处理完成 '+done+' 项'+(errors.length?'，未完成 · '+errors.join('、'):'，其余已是分支最新版');
     if(done){
@@ -1392,7 +1405,7 @@ function mount(){
    clearInterval(relayTimer);relayTimer=setInterval(()=>void checkRelay(),15000);
   }
   let clearShelf=()=>{},checkShelf=async()=>{};
-  let paintPublish=()=>{};
+  let paintPublish=()=>{},paintReceive=()=>{};
   function setupShelf(){
    const home=group('资料库 · 手机覆盖电脑与增量同步',true,cloudHome);
    home.append(note('两端连接同一 Google 项目并解锁同一个归巢仓库。手机发布，电脑接收。新电脑可在下方「找回我的数据」发现资料库并找回仓库。'));
@@ -1555,7 +1568,7 @@ function mount(){
      workspace.append(switchRow('解锁时自动接收 · 仅一个库，已加入旧接力组时暂停',active,v=>active=v));
      action74(workspace,'保存本机同步方案','prefs',()=>({rules:rules(),active}));
      const source=group('来源设备 · 发布本机快照',false,workspace);
-     const speed=r.alpha75?select5(source,[['fast','快速上传 · 4 路'],['balanced','均衡上传 · 3 路'],['eco','节省带宽 · 单路']]):null;
+     const speed=r.alpha75?select5(source,[['fast',r.alpha76?'快速上传 · 8 路（默认）':'快速上传 · 4 路'],['balanced',r.alpha76?'均衡上传 · 4 路':'均衡上传 · 3 路'],['eco','节省带宽 · 单路']]):null;
      if(!speed)source.append(note('更新两端归巢到 7.5 后可使用合包和暂停。'));
      const card=make('div','mg-transfer'),line=make('div'),stats=make('div','mg-note'),error=make('div','mg-warn');
      let currentTask,busy=false;
@@ -1608,10 +1621,21 @@ function mount(){
         const choice=select5(planBox,[['','请选择'],['source','使用云端'],['local','保留本机']]);choice.onchange=()=>resolutions[c.rel]=choice.value;
        }
       }
+      const received=make('div','mg-transfer');received.hidden=true;
+      planBox.append(received);
       button(planBox,mirror?'确认初始化本机':'确认增量接收',async()=>{
        if(editing()||JSON.stringify(args.rules)!==JSON.stringify(rules()))throw Error('编辑状态或范围已变，请重新预览');
        if(!await ask('确认从「'+(p.source||x.name)+'」写入本机「'+p.target+'」？\n'+(mirror?'所选范围完全覆盖，电脑独有项目将移入回退点。':'按预览处理。')+'本次写入会替换上一次迁移回退点，请确认信任来源并关闭其他酒馆页面。'))return;
-       const out=await api74('apply',{...args,planToken:p.token,resolutions,confirm:true});
+       let out;
+       paintReceive=a=>{
+        if(a.stage!==2||!a.downloadAt){received.textContent=a.stage===4?'正在写入本机，请勿关闭页面':'正在核对文件与回退点…';return;}
+        const seconds=Math.max(.1,(Date.now()-a.downloadAt)/1000);
+        const pct=a.total?(Math.floor(1000*a.done/a.total)/10).toFixed(1):'0.0';
+        received.textContent='接收中 · 最多 8 路 · '+pct+'% · 已处理 '+fmt(a.done)+' / '+fmt(a.total)+' · 已下载 '+fmt(a.received)+' · 平均 '+fmt(a.received/seconds)+'/s';
+       };
+       if(r.alpha76){received.hidden=false;paintReceive({});received.scrollIntoView?.({block:'nearest'});}
+       try{out=await api74('apply',{...args,planToken:p.token,resolutions,confirm:true});}
+       finally{received.hidden=true;paintReceive=()=>{};}
        if(out.changed)window.location.reload();return '已核验 '+out.changed+' 项';
       });
      }
@@ -1646,7 +1670,7 @@ function mount(){
     const c=await api('vault',{op:'driveStatus'});presentCloud(c);
     standard.disabled=!c.standard||r.host.platform==='android';standard.textContent=standard.disabled?'统一授权 · 暂不可用，请使用个人配置':'统一授权 · 电脑端';
     if(c.connected)link.hidden=true;
-    if(c.enabled){speed.value=c.speed||'balanced';mode.value=c.mode;interval.value=String(c.minutes);policy.value=c.policy;days.value=c.days;}
+    if(c.enabled){speed.value=c.speed||'fast';mode.value=c.mode;interval.value=String(c.minutes);policy.value=c.policy;days.value=c.days;}
    };
    button(authBox,'刷新云端状态',refresh);
    button(authBox,'断开本机授权',async()=>{
@@ -1656,7 +1680,7 @@ function mount(){
    const prefs5=group('上传与删除策略',false,cloudHome);
    prefs5.append(note('仅上传本仓库洄游历史。首次开启包含已有历史。智能模式静置 30 秒上传，连续编辑最长等 5 分钟，锁定和珍藏优先。'));
    const mode=select5(prefs5,[['smart','智能上传'],['instant','实时上传'],['interval','定时上传'],['manual','仅手动']]);
-   const speed=select5(prefs5,[['balanced','均衡 · 4 路（默认）'],['eco','节流 · 1 路，包间稍候'],['fast','极速 · 8 路']]);
+   const speed=select5(prefs5,[['fast','极速 · 8 路（默认）'],['balanced','均衡 · 4 路'],['eco','节流 · 1 路，包间稍候']]);
    speed.setAttribute('aria-label','上传速度');speed.hidden=!r.cloud52;
    if(r.cloud52){
     prefs5.append(note('首次启用时一起保存。已启用可单独切换速度，正在传输的包会先完成。'));
@@ -2046,16 +2070,25 @@ function mount(){
   button(imp,'校验并导入',async()=>{
    const f=bundle.files[0];if(!f)return '请先选择加密包';
    if(!await ask('确认在本机生成独立明文快照？'))return '已取消';
-   const credentials=await access(),{id:upload}=await api('vault',{op:'startUpload',size:f.size});
-   let offset=0;
-   while(offset<f.size){
-    show('正在读取加密包',offset/f.size);
-    const data=await new Promise((resolve,reject)=>{
-     const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);
-     reader.onerror=()=>reject(Error('读取失败'));reader.readAsDataURL(f.slice(offset,offset+524288));
-    });
-    offset=(await api('vault',{op:'upload',upload,offset,data})).offset;
+   const parallel=!!r.alpha76;
+   const credentials=await access(),{id:upload}=await api('vault',{op:'startUpload',size:f.size,parallel});
+   let next=0,done=0,failed;
+   async function send(){
+    while(!failed&&next<f.size){
+     const offset=next;next+=524288;
+     try{
+      const chunk=f.slice(offset,offset+524288);
+      const data=await new Promise((resolve,reject)=>{
+       const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);
+       reader.onerror=()=>reject(Error('读取失败'));reader.readAsDataURL(chunk);
+      });
+      await api('vault',{op:'upload',upload,offset,data,parallel});
+      done+=chunk.size;show('正在上传加密包',done/f.size,2);
+     }catch(e){failed??=e;}
+    }
    }
+   await Promise.all(Array.from({length:parallel?8:1},send));
+   if(failed)throw failed;
    return restored(await api('vault',{op:'import',upload,...credentials}));
   });
   await (async()=>{
