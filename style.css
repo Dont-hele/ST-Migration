@@ -48,3 +48,4 @@
 .mg-flight::first-line{font-size:clamp(23px,4vw,38px);font-weight:700;color:inherit}
 @media(prefers-reduced-motion:reduce){.mg-bird.mg-busy svg{animation:none}}
 .mg-export-path{overflow-wrap:anywhere;user-select:text}
+.mg-shell .mg-time-text{max-height:32vh;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;font:inherit;padding:.6em;border:1px solid var(--mg-rule);user-select:text}

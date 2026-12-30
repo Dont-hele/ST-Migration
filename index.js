@@ -40,7 +40,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.3.2';
+const version='0.1.0-alpha.4';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -226,7 +226,7 @@ function mount(){
  const outer=drawer('迁徙','v'+version),panel=outer.root;panel.id='migration-a1';
  const body=make('div','mg-shell'),connectionUI=connection(body);
  outer.root.onExpand=()=>connectionUI.probe();
- const sections=['迁徙首页','备份管理','加密仓库','迁徙管理','系统设置'].map((name,i)=>drawer(name,'',i===0));
+ const sections=['迁徙首页','备份管理','加密仓库','迁徙管理','系统设置','洄游 · 时光机'].map((name,i)=>drawer(name,'',i===0));
  for(const section of sections)body.append(section.root);
  const [home,backups,vaultsUI,transfer,settings]=sections.map(d=>d.content);
  const prefs=make('div'),device=make('div'),diagnostics=make('details','mg-group'),report=make('div');
@@ -246,8 +246,8 @@ function mount(){
  }
  function clear(){
   cleanup();cleanup=()=>{};historyGroup=null;quick.hidden=true;
-  for(const parent of [backups,vaultsUI,transfer,device,overview,report])parent.replaceChildren();
-  for(const parent of [backups,vaultsUI,transfer,device])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
+  for(const parent of [backups,vaultsUI,transfer,device,overview,report,sections[5].content])parent.replaceChildren();
+  for(const parent of [backups,vaultsUI,transfer,device,sections[5].content])parent.append(make('div','mg-note','请先在迁徙首页扫描本机。'));
  }
  function group(label,open=false,parent=report){
   const item=make('details','mg-group');item.open=open;
@@ -258,7 +258,7 @@ function mount(){
  }
  async function controls(r){
   const comparePanel=group('跨设备比较',false,transfer);
-  comparePanel.append(make('div','mg-note','支持 Alpha 1–3。报告仅在浏览器内比较。左侧是本机，箭头后是导入端。'));
+  comparePanel.append(make('div','mg-note','支持 Alpha 1–4。报告仅在浏览器内比较。左侧是本机，箭头后是导入端。'));
   const picker=filePicker(comparePanel,'选择报告文件','.json,application/json');
   const diff=make('div');comparePanel.append(diff);
   picker.onchange=async()=>{
@@ -286,7 +286,7 @@ function mount(){
   d.append(make('div',changed?'mg-warn':'mg-note',changed?'标记与本机登记不一致，可能复制或移动过。快照已暂停。确认后将为此副本生成新身份。':bound?'本机 ID · '+dev.id:'首次登记会在当前用户目录写入随机 ID 标记，名称和偏好只存于本机主目录。'),name);
   let actions=[];
   async function api(op,body){
-   const task={save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
+   const task={archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
    let active=true,poll;
    if(task){
     show(task);
@@ -300,7 +300,7 @@ function mount(){
    }
    try{
    const response=await fetch('/api/plugins/nest/'+op,{method:'POST',headers:getRequestHeaders(),body:JSON.stringify({...body,token,id:dev.id})});
-   if(response.ok&&body.op==='export')return await response.blob();
+   if(response.ok&&['export','timeExport'].includes(body.op))return await response.blob();
    const out=await response.json();if(!response.ok)throw Error(out.error||'请求失败');return out;
    }finally{active=false;clearInterval(poll);if(task)show();}
   }
@@ -373,6 +373,7 @@ function mount(){
   scope.append(fp);
 
   if(!bound){
+   sections[5].content.replaceChildren(make('div','mg-note','请先登记本机并解锁加密仓库。'));
    for(const parent of [vaultsUI,crypt,snapshots,create,bin])parent.append(control('请先登记本机',()=>jump(4,d),'mg-wide'));
    return;
   }
@@ -432,7 +433,7 @@ function mount(){
   gate.append(lab,note('仅在可信浏览器使用。同源扩展可能使用本机凭据。空闲自动锁定时间（1–60 分钟）'));
   const mins=field(gate,'分钟','number');mins.value='15';mins.min='1';mins.max='60';
   function locked(){
-   clearTimeout(timer);session=null;gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
+   clearTimeout(timer);session=null;intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
    room.querySelectorAll('input').forEach(i=>i.value='');
   }
   cleanup=()=>{clearTimeout(timer);session=null;};
@@ -445,6 +446,142 @@ function mount(){
    catch(e){if(e.message.includes('已锁定'))locked();throw e;}
    finally{renew();}
   };
+  const timeHome=sections[5].content;
+  const intro=()=>timeHome.replaceChildren(note(r.time4?'请先解锁加密仓库。若开启了锁定后继续保护，归巢会保留后台任务。':'请更新归巢到 Alpha 4 并重启酒馆。'));
+  intro();
+  overview.append(control('洄游 · 时光机',()=>jump(5,timeHome),'mg-wide'));
+  async function timeline(){
+   if(!r.time4||!session)return;
+   const state=await call('timeStatus');
+   if(!session)return;
+   const o=state.opts;
+   timeHome.replaceChildren();
+   const parts=make('div'),detail=make('div'),list=make('div');
+   timeHome.append(note('本机加密历史 · '+state.count+' 项 · '+fmt(state.bytes||0)),
+    note((o.history?'洄游已开启':'洄游未开启')+' · '+(o.auto?'自动备份已开启':'自动备份未开启')+
+     (state.checked?' · 最近检查 '+new Date(state.checked).toLocaleString():' · 未检查')));
+   if(state.skipped)timeHome.append(make('div','mg-warn',state.skipped+' 项格式异常或超过 96 MiB，未完整备份'));
+   if(state.over)timeHome.append(make('div','mg-warn','超过容量目标，已保留受保护记录。'));
+   if((o.history||o.auto)&&!state.running)timeHome.append(make('div','mg-warn','保护任务未运行，请重新保存设置。'));
+   if(state.issue)timeHome.append(make('div','mg-warn',state.issue));
+   const config=group('保护范围与自动备份',!o.history&&!o.auto,timeHome);
+   config.append(switchRow('洄游 · 监听保存后的文件变化',o.history,on=>o.history=on),
+    switchRow('定时备份 · 创建本地增量恢复点',o.auto,on=>o.auto=on),
+    note('默认只选单聊、群聊及其中的候选。连续快速保存可能合并，无法找回首次记录前已丢失的内容。'));
+   const names={chats:'单聊与候选','group chats':'群聊与候选',groups:'群组定义',characters:'角色卡',worlds:'世界书',themes:'主题美化',
+    '@personas':'用户人设','@regex':'全局正则','@extensions':'扩展配置（可能含敏感信息）',QuickReplies:'快速回复','User Avatars':'用户头像',
+    'OpenAI Settings':'聊天补全预设','TextGen Settings':'文本补全预设','NovelAI Settings':'NovelAI 预设','KoboldAI Settings':'KoboldAI 预设',
+    instruct:'指令模板',context:'上下文模板',sysprompt:'系统提示',reasoning:'推理模板',movingUI:'界面布局',backgrounds:'背景',user:'用户资源',assets:'素材',
+    '.st-bainiaodata/storage-v1/records':'构画记录（实验）'};
+   for(const [k,title] of [['keys','洄游范围'],['backup','定时备份范围']]){
+    const box=group(title,false,config),scope=new Set(o[k]);
+    for(const [key,label] of Object.entries(names))box.append(switchRow(label,scope.has(key),value=>{
+     if(value)scope.add(key);else scope.delete(key);o[k]=[...scope];
+    }));
+   }
+   const minutes=make('select','text_pole mg-name');
+   for(const n of [1,5,15,30,60]){const opt=make('option','',n+' 分钟');opt.value=String(n);minutes.append(opt);}
+   minutes.value=String(o.minutes);config.append(note('定时备份与洄游兜底检查周期'),minutes);
+   config.append(switchRow('页面锁定后继续后台保护',o.background,on=>o.background=on),
+    note('开启后，归巢在内存中保留保护密钥，直到主动锁定、切换仓库或关闭酒馆。关闭此选项时空闲锁定也会停止记录。重启后需解锁。'));
+   const retention=group('本地清理与云端偏好',false,config);
+   const numbers={};
+   for(const [k,title] of [['days','本地保留天数（0 永久）'],['cap','本地内容容量 MiB（0 不限）'],['cloudDays','云端保留天数（0 永久，仅预存偏好）']]){
+    retention.append(note(title));const el=field(retention,title,'number');el.value=String(o[k]);el.min='0';el.max='1000000';numbers[k]=el;
+   }
+   retention.append(note('时间、容量任一超限时清理旧版。最近有效版本、最新备份、珍藏和已锁定记录受保护。当前没有云端上传。'));
+   button(config,'保存保护设置',async()=>{
+    o.minutes=Number(minutes.value);
+    for(const [k,el] of Object.entries(numbers)){if(String(el.value).trim()==='')throw Error('请填写保留参数');o[k]=Number(el.value);}
+    if(!await ask('应用新的保护范围和清理规则？超过限制的旧历史将自动清理。'+(o.background?'后台密钥会在页面锁定后继续保留。':'')))return;
+    await call('timeSettings',{opts:o});await timeline();return '已保存，开启的任务将在后台检查';
+   });
+   const location=group('历史存储位置',false,timeHome);
+   location.append(note(state.dir),note('输入归巢所在系统主目录下已有的文件夹，或管理员指定的 NEST_HISTORY_HOME。迁移只复制洄游和定时备份，旧副本保留。'));
+   const dest=field(location,'留空选择默认目录','text');dest.value=state.custom;
+   button(location,'复制校验并切换位置',async()=>{
+    if(!await ask('确认迁移加密历史？请暂时停止编辑，保留原仓库密钥文件。'))return;
+    await call('timeMove',{target:dest.value.trim()});await timeline();return '已校验并切换，旧目录未删除';
+   });
+   button(timeHome,'立即记录并校验',async()=>{
+    if(!await ask('按已保存的洄游范围记录当前版本，并执行已开启的定时备份？'))return;
+    await call('timeCapture');await timeline();return '记录完成，请检查有无跳过项';
+   });
+   button(timeHome,'刷新洄游',async()=>{await timeline();});
+   timeHome.append(parts,detail,list);
+   const query=field(parts,'搜索角色、文件或聊天名称','search');
+   let star=false,round='';
+   parts.append(switchRow('仅看珍藏与锁定',false,on=>{star=on;}));
+   const rounds=make('select','text_pole mg-name');parts.append(rounds);
+   button(parts,'查看历史',async()=>{round=rounds.value||'';await page(0);});
+   async function page(offset){
+    const result=await call('timeList',{query:query.value,offset,star,round});
+    detail.replaceChildren();list.replaceChildren(note('共 '+result.total+' 项'));
+    const all=make('option','','所有历史 · 按时间倒序');all.value='';rounds.replaceChildren(all);
+    for(const r of result.rounds){
+     const opt=make('option','',new Date(r.at).toLocaleString()+' · '+r.count+' 项');opt.value=r.id;rounds.append(opt);
+    }
+    rounds.value=round;
+    if(offset)button(list,'上一页',()=>page(Math.max(0,offset-25)));
+    for(const entry of result.items){
+     const stamp=new Date(entry.at).toLocaleString();
+     const box=group((entry.pin?'★ ':'')+(entry.deleted?'已删除 · ':'')+entry.rel,false,list);
+     box.append(note(stamp+' · '+entry.reason+' · '+fmt(entry.size)));
+     const id={entry:entry.id};
+     button(box,'比较与恢复',()=>view(entry,{}));
+     button(box,'导出明文副本',async()=>{
+      if(!await ask('将明文下载到本机？请妥善保管。'))return;
+      download(await call('timeExport',id),entry.rel.split('/').pop()+(entry.favorite?'.favorite.json':''));
+     });
+     button(box,entry.favorite?'移除珍藏':entry.pin?'取消锁定':'锁定此版本',async()=>{
+      if(entry.favorite&&!await ask('永久移除这条独立珍藏？'))return;
+      await call(entry.favorite?'timeUnstar':'timePin',{...id,confirm:entry.id,pin:!entry.pin});await page(offset);
+     });
+    }
+    if(offset+25<result.total)button(list,'下一页',()=>page(offset+25));
+   }
+   async function view(entry,options){
+    const p=await call('timePreview',{entry:entry.id,...options});
+    detail.replaceChildren(note(entry.rel+' · '+new Date(entry.at).toLocaleString()),
+     note(p.same?'当前内容相同':p.expected==='missing'?'原文件不存在':'历史 '+fmt(p.size)+' → 当前 '+fmt(p.nowSize)));
+    if(p.chat){
+     options.swipe=p.swipe;
+     if(p.invalid)detail.append(make('div','mg-warn','当前聊天格式异常，仅可整档恢复。'));
+     detail.append(note('历史 '+p.count+' 楼 · 当前 '+p.current+' 楼 · 变动 '+p.changed+' 楼 '+p.diff.join('、')));
+     if(p.count){
+      const line=field(detail,'楼层','number');line.min=1;line.max=p.count;line.value=p.line+1;
+      button(detail,'查看此楼',()=>view(entry,{line:Number(line.value)-1}));
+      const search=field(detail,'在这一版搜索正文','search');
+      button(detail,'定位最后一条匹配消息',()=>view(entry,{query:search.value}));
+      if(p.swipes){
+       const select=make('select','text_pole mg-name');
+       for(let i=0;i<p.swipes;i++){const opt=make('option','','候选 '+(i+1));opt.value=i;select.append(opt);}
+       select.value=String(options.swipe??0);detail.append(select);
+       button(detail,'查看候选',()=>view(entry,{line:p.line,swipe:Number(select.value)}));
+      }
+      detail.append(note('第 '+(p.line+1)+' 楼 · '+p.author+(options.swipe!=null?' · 候选 '+(options.swipe+1):'')));
+     }
+    }
+    for(const [title,value] of [['历史内容',p.old],['当前内容',p.live]])if(value!==undefined)detail.append(note(title),make('pre','mg-time-text',value));
+    if(p.truncated)detail.append(note('预览已截断，恢复与导出使用完整内容。'));
+    const origin={entry:entry.id,line:p.line,swipe:options.swipe};
+    if(p.chat&&p.count&&!entry.favorite)button(detail,'独立珍藏这条消息',async()=>{await call('timeFavorite',origin);return '已加密珍藏';});
+    const apply=(title,mode)=>button(detail,title,async()=>{
+     if(!await ask(title+'？请先离开正在编辑的聊天并停止生成。覆盖前保存锁定恢复点，完成后请刷新酒馆。'))return;
+     const out=await call('timeRestore',{...origin,mode,expected:p.expected,confirm:entry.id});
+     detail.replaceChildren();if(out.recheck)return '恢复完成，请刷新酒馆并手动补录';return '已恢复 · '+out.file+'，请刷新酒馆';
+    });
+    if(!entry.favorite&&!p.rel.startsWith('@')){
+     if(p.chat)detail.append(note('按楼层和发言人匹配。若中途增删过消息，请先核对上下文，优先另存分支。'));
+     if(p.canEdit){apply('恢复本楼正文','message');apply('添加为候选回复','swipe');}
+     if(p.rel.startsWith('chats/'))apply('另存为单聊分支','branch');
+     if(!p.same)apply('恢复整个文件','file');
+    }
+    button(detail,'关闭预览',async()=>{detail.replaceChildren();});
+    detail.scrollIntoView?.({block:'nearest'});
+   }
+   await page(0);
+  }
   function option(id){const opt=make('option','',id);opt.value=id;choose.append(opt);}
   async function enter(op,data){
    const minutes=Math.min(60,Math.max(1,Number(data.minutes||mins.value)||15));
@@ -464,6 +601,7 @@ function mount(){
     card.replaceChildren();renew();
    }
    render(out.items);
+   try{await timeline();}catch{intro();timeHome.append(make('div','mg-warn','洄游暂不可用，请检查历史目录和校验状态。'));}
    if(out.ticket)try{await credential(local,{box:out.id,ticket:out.ticket,minutes});}
    catch{notify('浏览器无法保存凭据，下次请手动解锁。','warning');}
    return data.ticket?'':op==='new'?'已创建加密仓库':'已解锁仓库';
@@ -507,6 +645,20 @@ function mount(){
     (item.trashed?trashList:entries).append(row);
     const update=async(op,opts)=>{render((await call(op,{archive,...opts})).items);return op==='trash'?'已移入回收站':op==='untrash'?'已还原备份':opts.pin?'已永久保留':'已取消永久保留';};
     if(item.trashed){button(row,'从回收站还原',async()=>await ask('确认将此备份还原到加密备份列表？')?update('untrash'):'已取消');continue;}
+    if(r.time4){
+     const pick=make('div');
+     button(row,'提取旧聊天到洄游',async()=>{
+      const {chats}=await call('archiveChats',{archive});
+      if(!chats.length)return '这份加密备份没有聊天记录';
+      const select=make('select','text_pole mg-name');
+      for(const {rel,size} of chats){const option=make('option','',rel+' · '+fmt(size));option.value=rel;select.append(option);}
+      pick.replaceChildren(select);
+      button(pick,'提取并锁定所选聊天',async()=>{
+       await call('archiveHistory',{archive,rel:select.value});await timeline();jump(5,timeHome);return '已加入洄游，未覆盖酒馆';
+      });
+     });
+     row.append(pick);
+    }
     button(row,'校验加密备份',async()=>{const result=await call('check',{archive});return '校验通过 · '+result.count+' 项';});
     button(row,item.pinned?'取消永久保留':'永久保留',()=>update('pin',{pin:!item.pinned}));
     button(row,'下载 .nest 加密包',async()=>{
@@ -606,5 +758,10 @@ function mount(){
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  };
  outer.content.append(body);target.append(panel);clear();
+ let start=false;try{start=localStorage.getItem('nest.autoScan4')==='1';}catch{}
+ prefs.append(switchRow('打开酒馆自动扫描 · 可配合静默解锁',start,on=>{
+  try{localStorage.setItem('nest.autoScan4',on?'1':'0');}catch{notify('无法保存浏览器偏好','warning');}
+ }));
+ if(start)setTimeout(()=>{if(!result&&!action.disabled)action.click();},3500);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
