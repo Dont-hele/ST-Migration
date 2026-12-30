@@ -1,3 +1,9 @@
+const moduleNames={characters:'角色卡',chats:'聊天记录',groups:'群聊','group chats':'群聊记录',worlds:'世界书','User Avatars':'用户头像',themes:'主题',backgrounds:'背景',QuickReplies:'快捷回复',assets:'素材',user:'用户资源',movingUI:'界面布局',context:'上下文模板',instruct:'指令模板',sysprompt:'系统提示词',reasoning:'推理模板','@personas':'用户人设','@regex':'正则表达式','@model':'模型参数','@preset':'当前预设','@world':'全局世界书','@extensions':'扩展配置','~root':'酒馆根目录 · 字体与素材','~local':'用户目录 · 其他素材'};
+function friendly(rel){
+ const [k,...p]=rel.split('/');
+ const title=moduleNames[k]||k.replace(/ Settings$/,' 预设').replace(/^@enabled:/,'扩展开关 · ').replace(/^@script:/,'酒馆助手脚本 · ');
+ return [title,...p.map(v=>v.replace(/\.(jsonl?|png)$/i,''))].join(' · ');
+}
 function gitLabel(a){
  if(!a)return '缺少';
  return [a.version,a.branch===undefined?'':a.branch||'分离 HEAD',a.source||'来源未识别',({clean:'无本地修改',dirty:'有本地修改',none:'非 Git 安装',broken:'仓库异常',unknown:'检测失败'})[a.state]||'旧记录 · 请重扫',a.reason].filter(Boolean).join(' · ');
@@ -45,7 +51,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7.3';
+const version='0.1.0-alpha.7.4';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -373,9 +379,9 @@ function mount(){
   d.append(make('div',changed?'mg-warn':'mg-note',changed?'标记与本机登记不一致，可能复制或移动过。快照已暂停。确认后将为此副本生成新身份。':bound?'本机 ID · '+dev.id:'首次登记会在当前用户目录写入随机 ID 标记，名称和偏好只存于本机主目录。'),name);
   let actions=[],foreground=false;
   async function api(op,body){
-   const task={cloudApply:'同步中，请暂停编辑',cloudPlan:'比较快照',timeBeaconCreate:'创建快照',timeRollback:'同步回退',storeMove:'迁移并校验',archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
+   const task=body.op==='cloudShelf'?({scan:'扫描可同步文件',publish:'加密发布，请保持页面打开',plan:'比较资料库',apply:'接收中，请暂停编辑'})[body.cmd]:{cloudApply:'同步中，请暂停编辑',cloudPlan:'比较快照',timeBeaconCreate:'创建快照',timeRollback:'同步回退',storeMove:'迁移并校验',archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
    let active=true,poll,success=false,skipped=false;
-   const tracked=r.time42&&['timeCapture','timeRestore','timeMove','cloudPlan','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op);
+   const tracked=r.time42&&['cloudShelf','timeCapture','timeRestore','timeMove','cloudPlan','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op);
    if(task){
     foreground=true;show(task);
     if(op==='vault')poll=setInterval(async()=>{
@@ -540,7 +546,7 @@ function mount(){
   const lab=switchRow('记住本机 · 下次扫描时静默解锁',false,on=>{remember=on;});
   gate.append(lab,note('仅在可信浏览器使用。同源扩展可能使用本机凭据。空闲自动锁定时间（1–60 分钟）'));
   const mins=field(gate,'分钟','number');mins.value='15';mins.min='1';mins.max='60';
-  function locked(){cleanRelay();
+  function locked(){cleanRelay();clearShelf();
    clearTimeout(timer);session=null;for(const i of [7,8])sections[i].content.replaceChildren(note("请先解锁加密仓库"));storage6.replaceChildren();historyGeneration++;cloudRows.replaceChildren();cloudHome.querySelectorAll('input[type=password]').forEach(i=>i.value='');intro();gate.hidden=false;room.hidden=true;inactive();info.textContent='已锁定';
    room.querySelectorAll('input').forEach(i=>i.value='');
   }
@@ -590,7 +596,7 @@ function mount(){
    const ctx=window.SillyTavern?.getContext?.(),bus=ctx?.eventSource,events=ctx?.eventTypes||ctx?.event_types;
    let throttle;
    const pulse=()=>{markRelay();if(!stopped&&!throttle)throttle=setTimeout(()=>{throttle=null;void monitor(true);},120);};
-   for(const key of ['MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_DELETED','MESSAGE_SWIPED','CHAT_CHANGED','GENERATION_ENDED','CHAT_DELETED','GROUP_CHAT_DELETED','CHAT_SAVED']){
+   for(const key of ['MESSAGE_SENT','MESSAGE_RECEIVED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_DELETED','MESSAGE_SWIPED','CHAT_CHANGED','GENERATION_ENDED','CHAT_DELETED','GROUP_CHAT_DELETED','CHAT_SAVED','CHARACTER_EDITED','CHARACTER_DELETED','WORLDINFO_UPDATED','PRESET_CHANGED','SETTINGS_UPDATED','GROUP_UPDATED']){
     const e=events?.[key];
     if(e&&bus?.on){bus.on(e,pulse);hooks.push(()=>bus.removeListener?bus.removeListener(e,pulse):bus.off?.(e,pulse));}
    }
@@ -709,7 +715,7 @@ function mount(){
    const pick=(parent,keys,selected)=>{
     const set=new Set(selected);
     const names={'@model':'模型与生成参数','@world':'全局世界书选择','@preset':'当前预设','@personas':'用户人设','@regex':'正则','@extensions':'整组扩展配置 · 仅手动迁徙'};
-    for(const k of keys)parent.append(switchRow(names[k]||k,set.has(k),on=>on?set.add(k):set.delete(k)));
+    for(const k of keys)parent.append(switchRow(names[k]||friendly(k),set.has(k),on=>on?set.add(k):set.delete(k)));
     return ()=>[...set];
    };
    storage6.replaceChildren();
@@ -731,7 +737,7 @@ function mount(){
    a.replaceChildren(note('快照记录此刻的文件清单。上传校验完成后，另一台设备才能读取。'));
    const rules=group('范围与触发时机',false,a);
    rules.append(switchRow('自动备份后创建',o.auto,v=>o.auto=v),switchRow('候鸟退出保护时创建',o.exit,v=>o.exit=v),
-    switchRow('跟随洄游 · '+state.keys.join('、'),o.follow,v=>o.follow=v));
+    switchRow('跟随洄游 · '+state.keys.map(friendly).join('、'),o.follow,v=>o.follow=v));
    const presets=select5(rules,[['','独立范围 · 自定义'],...o.presets.map((x,i)=>[String(i),x.name])]);
    const choices=make('div','mg-choices');rules.append(choices);
    const all=[...new Set([...r.folders.filter(f=>f.selectable).map(f=>f.key),'chats','group chats','@model','@preset','@world','@personas','@regex','@extensions',...o.keys,...o.presets.flatMap(x=>x.keys)])];
@@ -755,13 +761,13 @@ function mount(){
     if(name===activePreset&&name)throw Error('接力预设正在使用，请换个名字');if(name)o.presets=[...o.presets.filter(p=>p.name!==name),{name,keys:o.keys}];
     await call('timeBeaconSave',{options:o});await six();return '已保存，独立范围需关闭跟随';
    });
-   a.append(note('当前范围 · '+(o.follow?state.keys:o.keys).join('、')));
+   a.append(note('当前范围 · '+(o.follow?state.keys:o.keys).map(friendly).join('、')));
    const name=field(a,'快照名称 · 填写后永久保留','text');
    button(a,'创建本机快照',async()=>{
     const p=await call('timeBeaconCreate',{name:name.value});await six();return '本机已校验 · '+describe(p);
    });
    button(a,'上传快照和洄游历史',async()=>{presentCloud(await call('cloudPush'));void monitor();return '已提交，请等待云端校验';});
-   for(const p of state.points){const item=group(describe(p),false,a);item.append(note(p.keys.join('、')));}
+   for(const p of state.points){const item=group(describe(p),false,a);item.append(note(p.keys.map(friendly).join('、')));}
    m.replaceChildren(note('从另一台设备拉取到本机。请先结束生成和编辑，迁徙完成后刷新酒馆。'));
    if(state.undo){
     m.append(note((state.undo.pending?'上次任务中断 · ':'最近回退点 · ')+new Date(state.undo.at).toLocaleString()+' · '+state.undo.count+' 项'));
@@ -867,7 +873,7 @@ function mount(){
         button(align,'暂不同步，继续编辑',async()=>{output.replaceChildren();return '已保留当前环境';});
        }
        const files=group('查看逐项预览',false,output);
-       for(const c of plan.changes)files.append(note(c.type+' · '+c.rel));
+       for(const c of plan.changes)files.append(note(c.type+' · '+friendly(c.rel)));
        if(al.blocked)return false;
        const resolution=counts['冲突']?select5(output,[['','冲突需确认'],['local','冲突保留本机'],['source','冲突采用来源']]):null;
        async function apply(auto){
@@ -976,6 +982,46 @@ function mount(){
    if(cmd==='release'){stopRelay=true;relayLock('本机已结束接力，可以关闭此页面。',[['管理共享配置（保持接力暂停）',()=>{relayLock('');show.open();jump(6,relayPanel);}],['重新进入',()=>{stopRelay=false;return checkRelay(true);}]]);}
    return '接力快照已上传并校验';
   }
+  function nativeBatch(parent,rows,plan){
+   const options=rows.filter(x=>!x.duplicate&&x.remote?.scope!=='后端'&&x.git&&
+    (!x.local?x.remote.source.split('/').pop().toLowerCase()===x.remote.id.toLowerCase()&&!r.addons.some(a=>a.scope!=='后端'&&(a.source===x.remote.source||a.id.toLowerCase()===x.remote.id.toLowerCase())):
+    x.local.state==='clean'&&x.local.branch===x.remote.branch&&x.local.source===x.remote.source));
+   if(!options.length)return;
+   const panel=group('优先使用酒馆原生安装与更新',true,parent),enabled=new Set(options);
+   const label=x=>(x.local||x.remote).title||x.remote.title||x.remote.id;
+   for(const x of options)panel.append(switchRow((x.local?'检查更新 · ':'缺失 · ')+label(x),true,on=>on?enabled.add(x):enabled.delete(x)));
+   const progress=note('原生更新跟随当前分支，重新检查后仍有差异可使用下方精确对齐。');
+   panel.append(progress);
+   async function run(mode){
+    const list=options.filter(x=>enabled.has(x)&&(mode==='all'||mode===(x.local?'update':'install')));
+    if(!list.length)throw Error('没有勾选对应扩展');
+    if(editing()||relayBusy||plan!==relayPlan)throw Error('请保存编辑并重新检查接力');
+    if(!await ask('确认信任以下扩展来源并调用酒馆原生接口？全局安装会影响其他用户。\n'+list.map(x=>label(x)+' · '+(x.local||x.remote).scope+' · '+x.remote.source+' · '+x.remote.branch).join('\n')))return;
+    const errors=[];let done=0;
+    relayBusy=true;
+    try{
+     for(const x of list){
+      if(editing()||relayPlan!==plan)throw Error('接力状态变化，请重新检查');
+      progress.textContent='正在处理 · '+label(x);
+      try{
+       if(x.local){
+        const status=await nativeExtension('version',x.local,undefined,true);
+        if(status.isUpToDate)continue;
+        if(status.isUpToDate!==false||status.currentBranchName!==x.local.branch||!x.local.revision.startsWith(status.currentCommitHash||'invalid'))throw Error('本机已变化');
+        await nativeExtension('update',x.local,undefined,true);
+       }else await nativeExtension('install',x.remote,x.remote.branch,true);
+       done++;
+      }catch{errors.push(label(x));}
+     }
+    }finally{relayBusy=false;}
+    progress.textContent='原生处理完成 '+done+' 项'+(errors.length?'，未完成 · '+errors.join('、'):'，其余已是分支最新版');
+    if(done){
+     browserPref('localStorage',relayKey()+':resume','1');
+     if(!errors.length||await ask(progress.textContent+'。现在刷新并重新检查？'))window.location.reload();
+    }
+   }
+   for(const [mode,title] of [['install','一键安装缺失扩展'],['update','一键更新旧版扩展'],['all','全部处理']])button(panel,title,()=>run(mode));
+  }
   function showReview(plan){
    relayPlan=plan;
    const area=sections[9].content;
@@ -990,10 +1036,11 @@ function mount(){
     if(al.branchConflict)box.append(note('酒馆分支不同，请先手动统一分支 · '+al.hostBranches.join(' ↔ ')));
     if(al.local!==al.remote)box.append(note('酒馆版本不同，请先按当前分支更新酒馆。Windows 可使用下方原生更新。'));
     if(!r.alpha72)box.append(note('请先更新归巢到 Alpha 7.2 并重启酒馆。'));
+    nativeBatch(box,al.diff,plan);
     const proposed=[];
     for(const x of al.diff){
      const a=x.remote,l=x.local;
-     box.append(note(x.id+' · 本机 '+(l?.scope||'')+' '+gitLabel(l)+' → '+gitLabel(a)));
+     box.append(note((a?.title||l?.title||x.id)+' · 本机 '+(l?.scope||'')+' '+gitLabel(l)+' → '+gitLabel(a)));
      if(!r.alpha72||!a)continue;
      if(!l&&a.source&&a.scope!=='后端'&&r.addons.some(i=>i.scope!=='后端'&&i.source===a.source&&i.id!==a.id)){
       box.append(note('同仓库的扩展已安装在其他目录，请先核对名称。'));continue;
@@ -1056,7 +1103,7 @@ function mount(){
     });
    }else{
     const files=group('文件变化 · '+plan.changes.length,false,box);
-    for(const item of plan.changes)files.append(note(item.type+' · '+item.rel));
+    for(const item of plan.changes)files.append(note(item.type+' · '+friendly(item.rel)));
     const conflict=plan.changes.some(c=>c.type==='冲突');
     const resolution=conflict?select5(box,[['','选择冲突处理方式'],['local','冲突保留本机'],['source','冲突使用云端']]):null;
     button(box,'确认接收并保留回退点',async()=>{
@@ -1126,14 +1173,15 @@ function mount(){
     relayDraft=true;
    }finally{relayBusy=false;}
   }
-  async function nativeExtension(op,item,branch){
-   if(!['用户','全局'].includes(item.scope)||item.state!=='clean'||!item.source||!/^[\w.-]+$/.test(item.id))throw Error('请先核对本地修改和仓库来源');
+  async function nativeExtension(op,item,branch,batch=false){
+   if(!['用户','全局'].includes(item.scope)||item.state!=='clean'||!item.source||!/^(github\.com|gitlab\.com|codeberg\.org|gitee\.com)(\/[\w.-]+){2,}$/i.test(item.source)||item.source.split('/').some(x=>/^\.+$/.test(x))||!/^[\w.-]+$/.test(item.id))throw Error('请先核对本地修改和仓库来源');
    const url='https://'+item.source+'.git';
    const body={global:item.scope==='全局',extensionName:item.id,branch,url};
-   if(op!=='branches'&&!await ask('确认使用酒馆原生接口处理 '+item.id+'？\n'+url+'\n'+(branch||item.branch)))return;
+   if(!batch&&op!=='branches'&&!await ask('确认使用酒馆原生接口处理 '+item.id+'？\n'+url+'\n'+(branch||item.branch)))return;
    const response=await fetch('/api/extensions/'+op,{method:'POST',headers:getRequestHeaders(),body:JSON.stringify(body)});
    if(!response.ok)throw Error('酒馆未能完成操作，请检查权限、仓库或分支');
-   if(op==='branches')return response.json();
+   if(op==='branches'||op==='version')return response.json();
+   if(batch)return;
    browserPref('localStorage',relayKey()+':resume','1');window.location.reload();
   }
   async function drawRelay(start,opts){
@@ -1273,9 +1321,9 @@ function mount(){
      const item=matches[0];
      if(matches.length>1)ext.append(note('检测到同名副本，请核对 · '+matches.map(a=>a.scope+'/'+a.id).join('、')));
      else if(item&&item.scope+'/'+item.id!==id)ext.append(note('复用本机 '+item.scope+'/'+item.id+'，无需重复安装'));
-     ext.append(switchRow(id+' · '+(item?.branch||item?.version||'未安装'),addons.has(id),v=>toggle(addons,id,v)));
+     ext.append(switchRow((item?.title?item.title+' · '+item.scope:id)+' · '+(item?.branch||item?.version||'未安装'),addons.has(id),v=>toggle(addons,id,v)));
      if(item?.state==='clean'&&item.scope!=='后端'&&item.source){
-      const ops=group('更新与分支 · '+item.id,false,ext);
+      const ops=group('更新与分支 · '+(item.title||item.id),false,ext);
       button(ops,'更新当前分支',()=>nativeExtension('update',item));
       button(ops,'读取分支',async()=>{
        const rows=await nativeExtension('branches',item);
@@ -1308,8 +1356,209 @@ function mount(){
    }
    clearInterval(relayTimer);relayTimer=setInterval(()=>void checkRelay(),15000);
   }
+  let clearShelf=()=>{},checkShelf=async()=>{};
+  function setupShelf(){
+   const home=group('资料库 · 手机覆盖电脑与增量同步',true,cloudHome);
+   home.append(note('两端连接同一 Google 项目并解锁同一个归巢仓库。手机发布，电脑接收。新电脑可在下方「找回我的数据」发现资料库并找回仓库。'));
+   const create=group('新建资料库',false,home),name=field(create,'资料库名称','text');
+   const lock=select5(create,[['same','沿用仓库解锁'],['own','独立密码']]);
+   const password=field(create,'独立密码 · 至少 12 位'),again=field(create,'再次输入独立密码');
+   lock.onchange=()=>{password.hidden=again.hidden=lock.value==='same';};lock.onchange();
+   const list=make('div'),detail=make('div');
+   let current,choices=[],generation=0;
+   clearShelf=()=>{generation++;list.replaceChildren();detail.replaceChildren();choices=[];current=null;};
+   const api74=async(cmd,options={})=>{
+    if(!session)throw Error('请先解锁加密仓库');
+    const g=generation;
+    const out=await call('cloudShelf',{library:current?.id,revision:current?.revision,cmd,...options});
+    if(g!==generation||!session||stopped)throw Error('页面已变化，请重新打开资料库');
+    return out;
+   };
+   checkShelf=async()=>{
+    if(!session||editing()||stopped||relayActive)return;
+    const {id,joined}=await call('timeShelfActive');
+    if(!id||joined)return;
+    const x=await api74('open',{library:id});
+    if(x.request&&x.own)notify(x.request.device+' 请求重新发布「'+x.name+'」','warning');
+    if(!x.local?.some(v=>v.accept==='auto')||!x.rules.length||editing())return;
+    const args={library:id,revision:x.revision,rules:x.local,mirror:false};
+    const p=await api74('plan',args);
+    if(!p.changes.some(c=>c.type!=='保留'))return;
+    if(!p.baseline||p.manualOnly||editing()){
+     notify('「'+x.name+'」有变化，请到资料库核对','warning');return;
+    }
+    const out=await api74('apply',{...args,planToken:p.token,automatic:true});
+    if(out.changed)window.location.reload();
+   };
+   const date=t=>t?new Date(t).toLocaleString():'尚未发布';
+   async function refreshList(){
+    choices=(await api74('list')).list;list.replaceChildren();
+    if(!choices.length)list.append(note('当前仓库还没有资料库。请先在手机新建，或确认已解锁同一个仓库。'));
+    for(const [i,x] of choices.entries()){
+     const title=x.locked?'待解锁资料库 '+(i+1)+' · '+date(x.at):x.name+' · '+(x.device||'尚未发布')+' · '+x.count+' 项';
+     const g=group(title,!!x.request,list);
+     if(x.request)g.append(note(x.request.device+' 请求重新上传 · '+date(x.request.at)));
+     const secret=x.locked?field(g,'独立密码'):null;
+     button(g,'打开资料库',async()=>{
+      const password=secret?.value;if(secret)secret.value='';
+      render(await api74('open',{library:x.id,password}));await refreshList();
+     });
+    }
+   }
+   button(create,'创建并打开',async()=>{
+    if(lock.value==='own'&&password.value!==again.value)throw Error('两次输入的密码不同');
+    const options={name:name.value,private:lock.value==='own',password:password.value};
+    password.value=again.value='';render(await api74('create',options));create.open=false;await refreshList();
+   });
+   button(home,'查看或刷新资料库',refreshList);
+   home.append(list,detail);
+   button(home,'回退上一次迁移或初始化',async()=>{
+    if(editing()||!await ask('确认回退最近一次迁移？将关闭资料库自动接收，请先结束编辑。'))return;
+    await call('timeRollback');window.location.reload();
+   });
+   function render(x){
+    current=x;detail.replaceChildren(make('h4','',x.name),note('本机 · '+dev.name+'　最近发布 · '+(x.device||'无')+'　'+date(x.at)));
+    if(x.request)detail.append(note(x.request.device+' 请求来源设备重新发布，请在来源设备扫描并发布。'));
+    const action74=(p,title,cmd,args)=>button(p,title,async()=>{
+     const data=typeof args==='function'?args():args;
+     if(data===false)return;
+     const result=await api74(cmd,data);
+     render(result);await refreshList();return '已完成';
+    });
+    const tools=group('资料库管理',false,detail);
+    const rename=field(tools,'新名称','text');
+    action74(tools,'重命名资料库','rename',()=>({name:rename.value}));
+    const folder=field(tools,'例如 角色卡/原创/北荒','text');
+    action74(tools,'创建多级文件夹','folder',()=>({folder:folder.value}));
+    button(tools,'锁定并关闭',async()=>{await api74('lock');clearShelf();await refreshList();});
+    action74(detail,'请求来源设备重新上传','request',{});
+    const workspace=make('div');
+    button(detail,'扫描本机 · 选择发布和接收范围',async()=>{
+     const scan=await api74('scan');workspace.replaceChildren();configure(scan);
+    });
+    detail.append(workspace);
+    const browse=group('只读预览与文件整理 · '+x.files.filter(f=>!f.trash).length+' 项',false,detail);
+    const search=field(browse,'搜索名称或分类','search');
+    const folders=select5(browse,[['','全部文件'],['*','收藏'],['!','回收站'],...x.folders.map(v=>['/'+v,v])]);
+    const rows=make('div');browse.append(rows);
+    function display(limit=50){
+     rows.replaceChildren();
+     const filtered=x.files.filter(f=>(folders.value==='!'?f.trash:!f.trash&&(!folders.value||(folders.value==='*'?f.star:('/'+f.folder+'/').startsWith(folders.value+'/'))))&&
+       (friendly(f.rel)+' '+(f.folder||'')).toLowerCase().includes(search.value.toLowerCase()));
+     for(const f of filtered.slice(0,limit)){
+      const rel=f.rel,g=group((f.star?'★ ':'')+friendly(rel)+(f.shared?' · 共享引用':'')+' · '+fmt(f.size),false,rows);
+      g.append(note(f.folder||'未分类'));
+      const tech=group('技术详情',false,g);tech.append(note(rel));
+      if(!f.trash){
+       const preview=make('div');
+       button(g,'只读预览',async()=>{
+        const v=await api74('preview',{rel});preview.replaceChildren();
+        if(v.image){const img=make('img');img.src=v.image;img.alt=friendly(rel);img.style.maxWidth='100%';preview.append(img);}
+        const t=make('pre','',v.text);t.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto';
+        preview.append(t);if(v.partial)preview.append(note('仅展示前段内容，完整编辑请回酒馆。'));
+       });g.append(preview);
+       action74(g,f.star?'取消收藏':'收藏','organize',{rel,star:!f.star});
+       const folder=select5(g,[['','未分类'],...x.folders.map(v=>[v,v])]);folder.value=f.folder||'';
+       action74(g,'移动到所选分类','organize',()=>({rel,folder:folder.value}));
+       const targets=choices.filter(y=>y.id!==x.id&&!y.locked);
+       if(f.shared)action74(g,'解除引用并保留副本','detach',{rel});
+       if(targets.length){
+        const target=select5(g,targets.map(y=>[y.id,y.name]));
+        for(const [cmd,title] of [['copy','复制'],['move','移动'],['share','共享引用']]){
+         if(f.shared&&cmd!=='copy')continue;
+         button(g,title+'到其他资料库',async()=>{
+          if(!await ask('确认将「'+friendly(rel)+'」'+title+'到「'+target.selectedOptions[0].textContent+'」？'+(cmd==='share'?'读取最新内容时需同时解锁来源库。':cmd==='move'?'原件将转入回收站，已有引用可能中断。':'')))return;
+          render(await api74(cmd,{target:target.value,rel}));await refreshList();return '已完成';
+         });
+        }
+       }else g.append(note('跨库操作前，请先打开目标库解锁，再回到当前库。'));
+      }
+      button(g,f.trash?'从回收站还原':'移入回收站',async()=>{
+       if(!f.trash&&!await ask('移入回收站会暂停相关共享引用，并可能影响后续同步。继续？'))return;
+       render(await api74('organize',{rel,trash:!f.trash}));
+      });
+     }
+     if(filtered.length>limit)button(rows,'继续显示',()=>display(limit+50));
+     if(!filtered.length)rows.append(note('没有符合条件的文件'));
+    }
+    search.oninput=folders.onchange=()=>display();display();
+    function configure(scan){
+     const ui=new Map(),defaults=['characters','chats','groups','group chats','worlds','User Avatars','OpenAI Settings','KoboldAI Settings','NovelAI Settings','TextGen Settings','QuickReplies','context','instruct','sysprompt','reasoning','@personas','@preset','@world'];
+     workspace.append(note('接收只处理与来源发布范围的交集，默认选择常用聊天数据。已勾选且来源为空的目录会清空电脑对应范围。分类只用于整理，不改变酒馆原路径。'));
+     const quick=make('div');workspace.append(quick);
+     for(const key of scan.keys){
+      const local=scan.files.filter(f=>f.rel.split('/')[0]===key),remote=x.files.filter(f=>!f.trash&&f.rel.split('/')[0]===key);
+      if(local.some(f=>f.error)){workspace.append(note(friendly(key)+' · 扫描失败，已排除，请检查格式或链接'));continue;}
+      const saved=(x.local||x.rules).find(v=>v.key===key);
+      const g=group(friendly(key)+' · 本机 '+local.length+' 项 · '+fmt(local.reduce((n,f)=>n+f.size,0))+' · 云端 '+remote.length+' 项',false,workspace);
+      const mode=select5(g,[['off','不参与'],['all','全部，包含新增'],['only','仅同步勾选项'],['except','排除勾选项，包含新增']]);
+      mode.value=saved?.mode||(!x.local&&!x.rules.length&&local.length&&defaults.includes(key)?'all':'off');
+      const accept=select5(g,[['ask','接收前确认'],['auto','自动接收无冲突变化'],['off','不接收，仅发布']]);
+      accept.value=saved?.accept||'ask';
+      const paths=new Set(saved?.paths||[]);
+      const value={mode,accept,paths,autoDelete:!!saved?.autoDelete};ui.set(key,value);
+      g.append(switchRow('增量同步时自动接收删除',value.autoDelete,v=>value.autoDelete=v));
+      const label=g.firstChild.textContent;
+      const caption=()=>{g.firstChild.textContent=label+' · '+mode.selectedOptions[0].textContent;};
+      mode.onchange=caption;caption();
+      const options=new Set(paths);
+      for(const {rel} of [...local,...remote]){
+       for(let i=rel.indexOf('/',key.length+1);i>0;i=rel.indexOf('/',i+1))options.add(rel.slice(0,i+1));
+       options.add(rel);
+      }
+      const choose=group('选择文件或子目录 · 仅勾选或排除模式生效',false,g);
+      choose.ontoggle=()=>{
+       if(!choose.open||choose.childElementCount>1)return;
+       for(const rel of [...options].sort())choose.append(switchRow(friendly(rel)+(rel.endsWith('/')?'整个目录':''),paths.has(rel),v=>v?paths.add(rel):paths.delete(rel)));
+      };
+     }
+     for(const [title,fn] of [['全选',v=>v.mode.value='all'],['清空',v=>v.mode.value='off'],['全部自动',v=>v.accept.value='auto'],['全部确认',v=>v.accept.value='ask']])quick.append(control(title,()=>ui.forEach(v=>{fn(v);v.mode.onchange();})));
+     const rules=()=>[...ui].filter(([,v])=>v.mode.value!=='off').map(([key,v])=>({key,mode:v.mode.value,accept:v.accept.value,paths:[...v.paths],autoDelete:v.autoDelete}));
+     let active=x.active;
+     workspace.append(switchRow('解锁时自动接收 · 仅一个库，已加入旧接力组时暂停',active,v=>active=v));
+     action74(workspace,'保存本机同步方案','prefs',()=>({rules:rules(),active}));
+     const source=group('来源设备 · 发布本机快照',false,workspace);
+     let replace=false;
+     source.append(switchRow('允许覆盖云端尚未接收的版本',false,v=>replace=v));
+     button(source,'发布或重新上传所选数据',async()=>{
+      if(editing())throw Error('请先结束生成并保存编辑');
+      const localPaths=new Set(scan.files.map(f=>f.rel));
+      const selected=rules(),matches=(v,rel)=>v.paths.some(p=>p===rel||p.endsWith('/')&&rel.startsWith(p));
+      const gone=x.files.filter(f=>!f.trash&&selected.some(v=>v.key===f.rel.split('/')[0]&&(v.mode==='all'||matches(v,f.rel)===(v.mode==='only')))&&!localPaths.has(f.rel));
+      if(!await ask('从「'+dev.name+'」发布到「'+x.name+'」？\n'+selected.map(v=>friendly(v.key)).join('、')+(replace?'\n允许覆盖未接收的云端版本。':'')+(gone.length?'\n云端将移入回收站 '+gone.length+' 项\n'+gone.map(f=>friendly(f.rel)).join('\n'):'')))return;
+      render(await api74('publish',{rules:selected,confirm:true,remove:!!gone.length,removed:gone.map(f=>f.rel),replace}));
+      await refreshList();return '发布成功，请在接收端打开同一资料库';
+     });
+     const planBox=make('div');
+     async function plan(mirror){
+      if(editing())throw Error('请先结束生成、编辑并清空草稿');
+      const args={rules:rules(),mirror},p=await api74('plan',args);
+      planBox.replaceChildren(make('h4','',(p.source||x.name)+' → '+p.target+' · '+date(p.at)));
+      const summary={},resolutions={};
+      for(const c of p.changes)summary[c.type]=(summary[c.type]||0)+1;
+      planBox.append(note(Object.entries(summary).map(([k,n])=>k+' '+n+' 项').join(' · ')||'所选数据已一致'));
+      for(const c of p.changes){
+       planBox.append(note(c.type+' · '+friendly(c.rel)));
+       if(c.type==='冲突'){
+        const choice=select5(planBox,[['','请选择'],['source','使用云端'],['local','保留本机']]);choice.onchange=()=>resolutions[c.rel]=choice.value;
+       }
+      }
+      button(planBox,mirror?'确认初始化本机':'确认增量接收',async()=>{
+       if(editing()||JSON.stringify(args.rules)!==JSON.stringify(rules()))throw Error('编辑状态或范围已变，请重新预览');
+       if(!await ask('确认从「'+(p.source||x.name)+'」写入本机「'+p.target+'」？\n'+(mirror?'所选范围完全覆盖，电脑独有项目将移入回退点。':'按预览处理。')+'本次写入会替换上一次迁移回退点，请确认信任来源并关闭其他酒馆页面。'))return;
+       const out=await api74('apply',{...args,planToken:p.token,resolutions,confirm:true});
+       if(out.changed)window.location.reload();return '已核验 '+out.changed+' 项';
+      });
+     }
+     button(workspace,'接收端 · 预览完全覆盖本机',()=>plan(true));
+     button(workspace,'接收端 · 比较增量变化',()=>plan(false));
+     workspace.append(planBox);
+    }
+   }
+  }
   function configureCloud(){
    cloudHome.replaceChildren(cloudDetail);
+   if(r.alpha74)setupShelf();
    relayPanel=group('设备接力 · 共用同步预设',false,cloudHome);
    relayPanel.append(note('请先解锁仓库。'));
    overview.append(cloudLine,control('云端备份与找回',()=>jump(6,cloudHome),'mg-wide'));
@@ -1381,7 +1630,7 @@ function mount(){
     presentCloud(await call('cloudPush'));void monitor();return '已提交任务，请查看云端状态';
    });
    button(cloudHome,'查看待传队列',async()=>{
-    const {items}=await call('cloudQueue');cloudRows.replaceChildren(note('待传 · 最多展示 100 项'),...items.map(i=>note(i.rel+' · '+fmt(i.size))));
+    const {items}=await call('cloudQueue');cloudRows.replaceChildren(note('待传 · 最多展示 100 项'),...items.map(i=>note(friendly(i.rel)+' · '+fmt(i.size))));
    });
    button(prefs5,'确认同步删除',async()=>{
     await refresh();if(!drive.approval)return '暂无待确认删除';
@@ -1393,14 +1642,14 @@ function mount(){
    browse.append(note('先发现同一 Google 项目下的设备备份。新设备可用原密码或恢复码找回仓库，再解锁查看历史。'));
    const remote=select5(browse,[]);
    button(browse,'发现云端仓库与设备',async()=>{
-    const {folders}=await api('vault',{op:'driveList'});remote.replaceChildren();cloudRows.replaceChildren();
-    for(const f of folders){const opt=make('option','',f.name.slice(6,14)+' · 设备 '+f.name.slice(-12));opt.value=f.id;remote.append(opt);}
+    const {folders}=await api('vault',{op:'driveList',shelves:true});remote.replaceChildren();cloudRows.replaceChildren();
+    for(const f of folders){const opt=make('option','',f.shelf?'资料库 · '+(f.at?new Date(f.at).toLocaleString():'新建'):f.name.slice(6,14)+' · 设备 '+f.name.slice(-12));opt.dataset.shelf=f.shelf?'yes':'no';opt.value=f.id;remote.append(opt);}
     return '找到 '+folders.length+' 份设备备份';
    });
    const join=group('在新设备找回仓库',false,browse),read=secret(join);
    button(join,'验证并找回仓库',async()=>{
     if(!remote.value)return '请先选择云端仓库';
-    const {id}=await api('vault',{op:'driveJoin',remote:remote.value,...await read()});
+    const {id}=await api('vault',{op:'driveJoin',remote:remote.value,shelf:remote.selectedOptions[0]?.dataset.shelf==='yes',...await read()});
     option(id);choose.value=id;return '仓库已找回，请在加密仓库解锁后再查看云端历史';
    });
    const search=field(browse,'搜索云端角色或文件','search');
@@ -1420,7 +1669,7 @@ function mount(){
     alignment.textContent='酒馆 '+r.host.version+' ↔ '+(res.env?.host?.version||'未知')+' · 扩展差异 '+diff.length+' 项 '+diff.join('、');
     cloudRows.replaceChildren(note(res.device.name+' · '+new Date(res.at).toLocaleString()+' · '+res.total+' 项'));
     for(const i of res.items){
-     const g=group((i.pin?'★ ':'')+i.rel+' · '+new Date(i.at).toLocaleString(),false,cloudRows);
+     const g=group((i.pin?'★ ':'')+friendly(i.rel)+' · '+new Date(i.at).toLocaleString(),false,cloudRows);
      button(g,'校验并找回至本地洄游',async()=>{
       if(!await ask('找回到独立的本地历史版本？不会覆盖酒馆当前文件。'))return;
       await call('cloudRecover',{remote:chosen,entry:i.id});await timeline();return '找回完成，已锁定在本地洄游';
@@ -1548,11 +1797,9 @@ function mount(){
     if(offset)button(list,'上一页',()=>page(Math.max(0,offset-25)));
     for(const entry of result.items){
      const stamp=new Date(entry.at).toLocaleString();
-     const names=entry.rel.split('/'),leaf=names.pop().replace(/\.jsonl$/i,'');
-     const short=leaf.length>24?leaf.slice(0,12)+'…'+leaf.slice(-8):leaf;
      const box=group((entry.favorite?'★ 珍藏 · ':entry.pin?'锁定 · ':'')+(entry.deleted?'已删除 · ':'')+
-      (names.at(-1)||'')+' / '+short+' · '+stamp,false,list);
-     box.append(note(entry.rel));
+      friendly(entry.rel)+' · '+stamp,false,list);
+     group('技术详情',false,box).append(note(entry.rel));
      box.append(note(stamp+' · '+entry.reason+' · '+fmt(entry.size)));
      const id={entry:entry.id};
      button(box,'比较与恢复',()=>view(entry,{}));
@@ -1569,7 +1816,7 @@ function mount(){
    }
    async function view(entry,options){
     const p=await call('timePreview',{entry:entry.id,...options});
-    detail.replaceChildren(note(entry.rel+' · '+new Date(entry.at).toLocaleString()),
+    detail.replaceChildren(note(friendly(entry.rel)+' · '+new Date(entry.at).toLocaleString()),
      note(p.same?'当前内容相同':p.expected==='missing'?'原文件不存在':'历史 '+fmt(p.size)+' → 当前 '+fmt(p.nowSize)));
     if(p.chat){
      options.swipe=p.swipe;
@@ -1630,6 +1877,7 @@ function mount(){
    render(out.items);await loaded5(minutes,!!(data.ticket||out.ticket));
    await loadTimeline();
    if(r.alpha6)try{await six(true);}catch(e){notify(e.message,'warning');}
+   if(r.alpha74&&drive.connected)try{await checkShelf();}catch(e){notify('资料库等待核对 · '+e.message,'warning');}
    if(out.ticket)try{await credential(local,{box:out.id,ticket:out.ticket,minutes});}
    catch{notify('浏览器无法保存凭据，下次请手动解锁。','warning');}
    return data.ticket?'':op==='new'?'已创建加密仓库':'已解锁仓库';
@@ -1754,7 +2002,7 @@ function mount(){
   row(sys,'归巢',r.version||r.nest);
   await controls(r);
   const data=group('目录统计 · '+folders.length);
-  for(const f of folders)row(data,f.key+' · '+f.category+(f.blocked?' · 含敏感文件或数据库，已排除':''),fmt(f.bytes)+' / '+f.files+' 项');
+  for(const f of folders)row(data,friendly(f.key)+' · '+f.category+(f.blocked?' · 含敏感文件或数据库，已排除':''),fmt(f.bytes)+' / '+f.files+' 项');
   for(const scope of ['用户','全局','后端']){
    const list=addons.filter(a=>a.scope===scope);
    const g=group(scope+(scope==='后端'?'插件':'扩展')+'目录 · '+list.length);
