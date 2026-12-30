@@ -45,7 +45,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7.1';
+const version='0.1.0-alpha.7.2';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -953,16 +953,18 @@ function mount(){
     state.waiting.length?'多台设备在线，接力已暂停':state.ready?'本机使用中 · '+activePreset:state.owner?'其他设备占用中':'待接力 · '+activePreset;
    return state;
   }
-  async function finishRelay(cmd,manual=false){
+  const addonKey=id=>id.replace(/^(用户|全局)\//,'前端/').normalize('NFC').toLowerCase();
+  async function finishRelay(cmd,manual=false,share=[]){
    if(!relayState?.ready||editing())throw Error('请先完成接力检查、消息编辑及生成');
    if(relayState.ref&&relayState.applied!==relayState.ref.point)throw Error('请先接收并核对云端版本');
    const confirm=manual&&relayState.review?await ask('上次设备异常离线，已核对双方数据并确认发布本机版本？'):false;
    if(relayState.review&&!confirm)throw Error('人工接管后需手动核对并发布');
    const dirty=relayDirty;
-   let result=await relayCall(cmd,{confirm});
+   const options={confirm,share,confirmCode:share.length>0};
+   let result=await relayCall(cmd,options);
    if(result.deletion){
     if(!manual||!await ask('云端将移除 '+result.deletion.deleted.length+' 项，请确认。\n'+result.deletion.deleted.slice(0,12).join('\n')))throw Error('删除待人工确认，已停止发布');
-    result=await relayCall(cmd,{confirm,confirmDelete:result.deletion.signature});
+    result=await relayCall(cmd,{...options,confirmDelete:result.deletion.signature});
    }
    if(dirty===relayDirty)relayDirty=0;
    if(cmd==='release'){stopRelay=true;relayLock('本机已结束接力，可以关闭此页面。',[['管理共享配置（保持接力暂停）',()=>{relayLock('');show.open();jump(6,relayPanel);}],['重新进入',()=>{stopRelay=false;return checkRelay(true);}]]);}
@@ -977,11 +979,73 @@ function mount(){
    const al=plan.alignment;
    if(al.blocked){
     box.append(note('请先统一酒馆和已选扩展 · '+al.local+' ↔ '+al.remote));
+    if(al.branchConflict)box.append(note('酒馆分支不同，请先手动统一分支 · '+al.hostBranches.join(' ↔ ')));
+    if(al.local!==al.remote)box.append(note('酒馆版本不同，请先按当前分支更新酒馆。Windows 可使用下方原生更新。'));
+    if(!r.alpha72)box.append(note('请先更新归巢到 Alpha 7.2 并重启酒馆。'));
+    const proposed=[];
     for(const x of al.diff){
-     box.append(note(x.id+' · '+gitLabel(x.local)+' ↔ '+gitLabel(x.remote)));
-     if(!x.local&&x.remote?.source&&x.remote.state==='clean'&&x.remote.branch&&x.remote.scope!=='后端')
-      button(box,'安装 '+x.id,()=>nativeExtension('install',x.remote,x.remote.branch));
+     const a=x.remote,l=x.local;
+     box.append(note(x.id+' · 本机 '+(l?.scope||'')+' '+gitLabel(l)+' → '+gitLabel(a)));
+     if(!r.alpha72||!a)continue;
+     if(!l&&a.source&&a.scope!=='后端'&&r.addons.some(i=>i.scope!=='后端'&&i.source===a.source&&i.id!==a.id)){
+      box.append(note('同仓库的扩展已安装在其他目录，请先核对名称。'));continue;
+     }
+     const list=[];
+     if(x.duplicate){
+      box.append(note('发现两个副本 · 用户 '+gitLabel(x.duplicate)+' · 全局 '+gitLabel(l)));
+      if(x.duplicate.code===l.code&&a.code===l.code)list.push(['dedupe','保留全局，备份并移出用户副本']);
+      else box.append(note('副本内容不同，暂停自动处理。请先核对并保留需要的一份。'));
+     }else if(a.scope==='后端'&&a.id.toLowerCase()==='st-nest')box.append(note('请独立更新归巢并重启。'));
+     else if(l&&!['clean','none'].includes(l.state))box.append(note('本机有修改或仓库异常，已保留原件，请先核对。'));
+     else{
+      if(x.git)list.push(['git','Git · '+a.branch+' · '+a.revision.slice(0,10)]);
+      if(x.bundle)list.push(['direct','加密代码包 · 不含 Git 历史']);
+      if(!list.length)box.append(note(a.scope==='后端'?'后端插件缺少可用仓库，请手动核对。':'请由来源设备在发布时附带这项扩展的加密代码包。'));
+     }
+     if(list.length){
+      list.push(['skip','暂不处理']);
+      if(x.duplicate||a.scope==='后端'||l&&l.source!==a.source||l?.branch&&l.branch!==a.branch)list.unshift(list.pop());
+      proposed.push({x,method:select5(box,list)});
+     }
     }
+    if(proposed.length)button(box,'批量对齐并重新检查',async()=>{
+     if(editing()||relayBusy||relayPlan!==plan)throw Error('请先结束生成、保存编辑并重新检查接力');
+     const rows=[],lines=[];
+     for(const {x,method} of proposed){
+      const a=x.remote,l=x.local,m=method.value;
+      if(m==='skip')continue;
+      const row={id:x.id,method:m};
+      if(m!=='dedupe'&&l){
+       if(l.branch&&l.branch!==a.branch){
+        if(!await ask(a.id+' · 从 '+l.branch+' 更改为 '+(a.branch||'无分支的代码包')+'？'))return;
+        row.changeBranch=true;
+       }
+       if(l.source!==a.source){
+        if(!await ask(a.id+' · 将本机来源 '+(l.source||'本地')+' 改为 '+(a.source||'本地代码包')+'？'))return;
+        row.changeSource=true;
+       }
+      }
+      rows.push(row);lines.push((l||a).scope+'/'+a.id+' · '+(m==='dedupe'?'移出用户副本':m==='git'?a.source+' @ '+a.revision.slice(0,10):'加密代码包'));
+     }
+     if(!rows.length)throw Error('请先选择需要对齐的扩展');
+     if(!await ask('请核对以下 '+rows.length+' 项。扩展能执行代码，全局和后端修改会影响所有用户。旧目录将备份，确认信任来源并继续？\n'+lines.join('\n')))return;
+     if(editing()||relayBusy||relayPlan!==plan)throw Error('状态已变，请重新检查');
+     relayBusy=true;
+     try{
+      relayLock('正在下载并校验 '+rows.length+' 项，完成前请保持页面打开。');
+      const result=await relayCall('align',{rows,confirm:true,planToken:plan.token});
+      if(!result.aligned)throw Error('未完成安装，请重新检查');
+      const info=result.aligned;
+      browserPref('localStorage',relayKey()+':resume','1');
+      browserPref('localStorage',relayKey()+':backups',JSON.stringify(info.backups));
+      relayHead='';relayPlan=null;
+      if(info.restart){
+       box.replaceChildren(note('扩展已就位。请重启酒馆服务并解锁仓库，随后将重新核验。'));
+       stopRelay=true;return '含后端插件，请重启酒馆';
+      }
+      stopRelay=true;window.location.reload();
+     }finally{relayBusy=false;relayLock('');}
+    });
    }else{
     const files=group('文件变化 · '+plan.changes.length,false,box);
     for(const item of plan.changes)files.append(note(item.type+' · '+item.rel));
@@ -1115,6 +1179,21 @@ function mount(){
     });
     if(x.joined){
      button(peerList,'开始或重新检查接力',()=>{stopRelay=false;return checkRelay(true);});
+     if(r.alpha72){
+      const selected=new Set((x.settings?.addons||[]).map(addonKey));
+      const candidates=r.addons.filter(a=>a.scope!=='后端'&&a.code&&selected.has(addonKey(a.scope+'/'+a.id)));
+      if(candidates.length){
+       const codes=group('加密直传扩展代码 · 可选',candidates.some(a=>a.state!=='clean'||!a.source),peerList);
+       codes.append(note('Git 可用时优先从原仓库取指定提交。无仓库或需要离线代码的扩展请在此勾选，核对文件后单独发布。'));
+       const chosen=new Set();
+       for(const a of candidates)codes.append(switchRow(a.scope+'/'+a.id,false,on=>on?chosen.add(a):chosen.delete(a)));
+       button(codes,'附带勾选的代码包发布快照',async()=>{
+        if(!chosen.size)throw Error('请勾选要上传代码的扩展');
+        if(!await ask('加密上传以下扩展文件，接力设备可读取。请确认代码和配置不含私密内容。隐藏项、依赖及 data、logs、backups 不传输。\n'+[...chosen].map(a=>a.id).join('\n')))return;
+        return finishRelay('publish',true,[...chosen].map(a=>({key:addonKey(a.scope+'/'+a.id),code:a.code})));
+       });
+      }
+     }
      button(peerList,'立即发布接力快照',()=>finishRelay('publish',true));
      button(peerList,'保存并结束接力',()=>finishRelay('release',true));
     }
@@ -1153,8 +1232,15 @@ function mount(){
      return volatile?'已切换，本机存储清理失败':'已恢复上次读取的选择';
     });
     const ext=group('扩展白名单',true,area),js=group('酒馆助手 · 全局脚本',false,area);
+    const known=new Set();
     for(const id of new Set([...addons,...r.addons.map(a=>a.scope+'/'+a.id)])){
-     const item=r.addons.find(a=>a.scope+'/'+a.id===id);
+     const identity=addonKey(id);
+     if(known.has(identity)){addons.delete(id);continue;}
+     known.add(identity);
+     const matches=r.addons.filter(a=>addonKey(a.scope+'/'+a.id)===identity);
+     const item=matches[0];
+     if(matches.length>1)ext.append(note('检测到同名副本，请核对 · '+matches.map(a=>a.scope+'/'+a.id).join('、')));
+     else if(item&&item.scope+'/'+item.id!==id)ext.append(note('复用本机 '+item.scope+'/'+item.id+'，无需重复安装'));
      ext.append(switchRow(id+' · '+(item?.branch||item?.version||'未安装'),addons.has(id),v=>toggle(addons,id,v)));
      if(item?.state==='clean'&&item.scope!=='后端'&&item.source){
       const ops=group('更新与分支 · '+item.id,false,ext);
@@ -1170,14 +1256,23 @@ function mount(){
      const s=info.scripts.find(x=>x.id===id);
      js.append(switchRow(s?[s.folder,s.name].filter(Boolean).join(' / '):id,scripts.has(id),v=>toggle(scripts,id,v)));
     }
+    refresh();
+    try{
+     const backups=JSON.parse(browserPref('localStorage',relayKey()+':backups')||'[]');
+     if(backups.length){
+      const log=group('上次对齐的本机备份目录',false,area);
+      for(const item of backups)log.append(note(item.id+' · '+item.path));
+     }
+    }catch{}
     area.append(control('保存本机白名单',save,'mg-wide'),control('返回云端备份',()=>jump(6,relayPanel),'mg-wide'));
    }
    render(relayState?.settings);
    button(relayPanel,'读取接力设备与共享配置',load);
-   if(start&&browserPref('localStorage',relayKey()+':resume')){notify('已重新扫描，请在齐羽核对扩展并继续迁徙');show.open();jump(9);}
+   const resuming=start&&browserPref('localStorage',relayKey()+':resume');
+   if(resuming){notify('已重新扫描，正在复检齐羽和接力内容');show.open();jump(9);}
    if(info.joined||start&&browserPref('localStorage',relayKey()+':resume')){
     browserPref('localStorage',relayKey()+':resume','');
-    try{await load();if(start)await checkRelay();}catch(e){relayMessage.textContent='等待联网核验 · '+e.message;relayActive=info.joined;}
+    try{await load();if(start)await checkRelay(!!resuming);else if(relayPlan)showReview(relayPlan);}catch(e){relayMessage.textContent='等待联网核验 · '+e.message;relayActive=info.joined;}
    }
    clearInterval(relayTimer);relayTimer=setInterval(()=>void checkRelay(),15000);
   }
