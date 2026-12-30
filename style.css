@@ -120,3 +120,17 @@ dialog.mg-relay-lock .mg-wide { width:100%; margin-top: .75rem; }
 .mg-shell .mg-counts span,.mg-bird .mg-percent{white-space:nowrap}
 .mg-shell .mg-transfer{padding:.65em;border:1px solid var(--mg-rule);border-radius:.65em;font-variant-numeric:tabular-nums}
 .mg-shell .mg-transfer[hidden],.mg-shell .mg-transfer button[hidden]{display:none!important}
+
+/* Shared between the drawer, floating shell and modal relay. */
+.mg-transfer77{position:sticky;top:0;z-index:5;max-height:45dvh;overflow:auto;
+ background:var(--SmartThemeBlurTintColor,#282c35);backdrop-filter:blur(20px);
+ color:inherit;line-height:1.4;overflow-wrap:anywhere;isolation:isolate;
+ margin:0 0 .55em;box-sizing:border-box;text-align:start}
+.mg-transfer77[hidden],.mg-transfer77 [hidden],.mg-transfer77 .menu_button[hidden]{display:none!important}
+.mg-transfer77 progress{display:block;accent-color:var(--SmartThemeQuoteColor,#71b9ae);width:100%;height:.6em;margin:.4em 0}
+.mg-transfer77 .mg-metrics77{font-size:.9em;font-variant-numeric:tabular-nums}
+.mg-transfer77 .mg-actions77{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em}
+.mg-transfer77 .mg-actions77 button.menu_button{display:flex;align-items:center;justify-content:center;
+ width:100%!important;min-width:0!important;min-height:42px;height:auto!important;
+ line-height:1.3;white-space:normal;writing-mode:horizontal-tb;font-family:inherit}
+dialog.mg-relay-lock .mg-transfer77{padding:.6em;border:1px solid currentColor;border-radius:.6em}

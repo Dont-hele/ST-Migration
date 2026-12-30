@@ -17,6 +17,7 @@ class El{
 const main=new El('main'), document={createElement:t=>new El(t),querySelector:()=>main};
 const test=async()=>{
  const cloudHome=document.querySelector('main'), session={},action={},stopped=false,show=()=>{},notify=(m,l)=>{if(l==='error')errors.push(m)},ask=async()=>true,editing=()=>false,dev={name:'电脑'},relayActive=false;
+ let foreground=false;const renderTransfer=()=>{};
  let actions=[],r={addons:[],alpha75:true},relayBusy=false,relayPlan=1;
  const errors=[],calls=[],requested=[];
  let progress;
@@ -44,7 +45,7 @@ const test=async()=>{
  const getRequestHeaders=()=>({}),fetch=async(url,o)=>{requested.push([url,JSON.parse(o.body)]);return {ok:true,json:async()=>({isUpToDate:false,currentCommitHash:'abcd',currentBranchName:'main'})}};
  const browserPref=()=>{},relayKey=()=>'',window={location:{reload(){}}};
 
- eval(piece('const moduleNames','function gitLabel')+piece('const make=', 'function publicReport')+piece('function control(', 'function drawer')+piece('function group(','function row(')+piece('function button(parent','button(d,bound')+piece('const note=t=>','const gate=make')+piece('function select5','let relayState')+piece('  let clearShelf','  function configureCloud')+piece('  function nativeBatch','  function showReview')+piece('  async function nativeExtension','  async function drawRelay')+`
+ eval(piece('const moduleNames','function gitLabel')+piece('const make=', 'function publicReport')+piece('function control(', 'function drawer')+piece('function group(','function row(')+piece('async function localTransfer','button(d,bound')+piece('const note=t=>','const gate=make')+piece('function select5','let relayState')+piece('  let clearShelf','  function configureCloud')+piece('  function nativeBatch','  function showReview')+piece('  async function nativeExtension','  async function drawRelay')+`
  setupShelf();progress=a=>paintPublish(a);
  const item={id:'test',title:'扩展甲',scope:'用户',source:'github.com/a/test',state:'clean',branch:'main',revision:'abcdef'};
  const other={...item,id:'beta',source:'github.com/a/beta'};
