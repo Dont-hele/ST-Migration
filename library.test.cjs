@@ -17,7 +17,7 @@ class El{
 const main=new El('main'), document={createElement:t=>new El(t),querySelector:()=>main};
 const test=async()=>{
  const cloudHome=document.querySelector('main'), session={},action={},stopped=false,show=()=>{},notify=(m,l)=>{if(l==='error')errors.push(m)},ask=async()=>true,editing=()=>false,dev={name:'电脑'},relayActive=false;
- let foreground=false;const renderTransfer=()=>{};
+ let revision=0,foreground=false;const renderTransfer=()=>{};
  let actions=[],r={addons:[],alpha75:true},relayBusy=false,relayPlan=1;
  const errors=[],calls=[],requested=[];
  let progress;

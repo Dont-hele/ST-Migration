@@ -111,13 +111,31 @@ dialog.mg-relay-lock .mg-wide { width:100%; margin-top: .75rem; }
 #migration-a1 button.menu_button.mg-launch,.mg-shell .mg-quick button.menu_button {
  white-space:nowrap!important;word-break:keep-all;overflow-wrap:normal;
 }
-.mg-shell .mg-quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45em;margin:.6em 0}
-.mg-shell .mg-quick button.menu_button{margin:0!important}
-@container mg (min-width:36em){.mg-shell .mg-quick{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.mg-shell .mg-policy,.mg-shell .mg-counts{font-weight:400;font-size:.88em}
-.mg-shell .mg-policy{display:inline-block;margin-inline-start:.55em}
-.mg-shell .mg-counts{display:flex;flex-wrap:wrap;gap:.2em .9em;opacity:.82;margin-top:.2em}
+/* Measure the available space inside the nested shelf, including in the floating shell. */
+.mg-shell .mg-scope-picker{container:mg-picker / inline-size;display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;align-self:stretch}
+.mg-shell .mg-scope-picker>.mg-quick{
+ display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5em;
+ width:100%!important;max-width:none!important;min-width:0;box-sizing:border-box;margin:.65em 0;
+}
+:is(#migration-a1,.mg-float) .mg-scope-picker>.mg-quick>button.menu_button{
+ display:flex!important;justify-content:center!important;align-items:center!important;justify-self:stretch;
+ box-sizing:border-box!important;width:100%!important;max-width:none!important;min-width:0!important;
+ height:auto!important;min-height:44px!important;max-height:none!important;margin:0!important;
+ padding:.45em .15em!important;writing-mode:horizontal-tb!important;white-space:nowrap!important;
+ word-break:keep-all!important;overflow-wrap:normal!important;font:inherit!important;touch-action:manipulation;
+}
+@container mg-picker (min-width:30em){.mg-shell .mg-scope-picker>.mg-quick{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container mg-picker (max-width:11em){.mg-shell .mg-scope-picker>.mg-quick{grid-template-columns:1fr}}
+.mg-scope-picker .mg-group>summary.mg-module{
+ display:list-item!important;min-height:44px;box-sizing:border-box;line-height:1.45;
+ text-align:start;white-space:normal!important;writing-mode:horizontal-tb;touch-action:manipulation;
+}
+.mg-module-title{overflow-wrap:anywhere;font-weight:600}
+.mg-shell .mg-policy,.mg-shell .mg-counts{font-weight:400;font-size:.9em;max-width:100%;white-space:normal}
+.mg-shell .mg-policy{display:block;margin-top:.2em;overflow-wrap:anywhere;text-wrap:pretty}
+.mg-shell .mg-counts{display:flex;flex-wrap:wrap;gap:.18em .8em;opacity:.85;margin-top:.2em;font-variant-numeric:tabular-nums}
 .mg-shell .mg-counts span,.mg-bird .mg-percent{white-space:nowrap}
+.mg-shell .mg-scope-picker select.mg-name{width:100%!important;max-width:100%;min-height:44px!important;height:auto!important;text-overflow:ellipsis;touch-action:manipulation}
 .mg-shell .mg-transfer{padding:.65em;border:1px solid var(--mg-rule);border-radius:.65em;font-variant-numeric:tabular-nums}
 .mg-shell .mg-transfer[hidden],.mg-shell .mg-transfer button[hidden]{display:none!important}
 
@@ -134,3 +152,14 @@ dialog.mg-relay-lock .mg-wide { width:100%; margin-top: .75rem; }
  width:100%!important;min-width:0!important;min-height:42px;height:auto!important;
  line-height:1.3;white-space:normal;writing-mode:horizontal-tb;font-family:inherit}
 dialog.mg-relay-lock .mg-transfer77{padding:.6em;border:1px solid currentColor;border-radius:.6em}
+/* Both jobs share a scroll boundary so controls cannot overlap. */
+.mg-transfer-rack{position:sticky;top:0;z-index:5;max-height:48dvh;overflow:auto;min-width:0;overscroll-behavior:contain}
+.mg-transfer-rack .mg-transfer77{position:static;max-height:none;overflow:visible}
+.mg-transfer-rack .mg-actions77 button.menu_button{min-height:44px;touch-action:manipulation}
+.mg-transfer-rack .mg-actions77 button:only-of-type,.mg-transfer-rack .mg-actions77 button:first-child:nth-last-child(3):has(+ [hidden]){grid-column:1/-1}
+@media(max-width:540px),(max-height:480px){
+ .mg-float .mg-transfer-rack{max-height:calc(var(--vh6)*var(--ratio6)*.48)}
+ .mg-transfer-rack .mg-actions77{position:sticky;bottom:0;background:var(--SmartThemeBlurTintColor,Canvas)}
+ .mg-transfer-rack .mg-transfer77{padding:.35em;margin-bottom:.25em}
+ .mg-transfer-rack .mg-actions77 button.menu_button{margin:.15em 0;padding:.25em}
+}

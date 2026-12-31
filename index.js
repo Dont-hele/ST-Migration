@@ -51,7 +51,7 @@ function compare(a,b){
  }
  return out;
 }
-const version='0.1.0-alpha.7.7';
+const version='0.1.0-alpha.7.8';
 const compatible=r=>r.protocol===3||(r.protocol==null&&r.nest==='0.1.0-alpha.3');
 function notify(message,level='success'){
  if(!message||message==='已取消')return;
@@ -94,20 +94,20 @@ function transferStrip(run){
   const status=a.cancelled?'正在取消':a.legacyChecking&&!paused?'核对旧版暂存块':a.stage===4?'正在写入，请勿关闭':a.stage===3?'正在校验，请勿关闭':a.stage!==2?'正在准备':paused?'已暂停':label+'中';
   const pct=a.total?Math.min(100,Math.floor(1000*(a.done||0)/a.total)/10):0;
   const size=n=>a.unit==='items'?(n||0)+' 项':fmt(n||0);
-  line.textContent=(a.source||'传输')+' · '+status+(a.stage===2&&a.total?' · '+pct.toFixed(1)+'%':'');
+  line.textContent=(a.source||'传输')+(a.mode?' · '+a.mode:'')+' · '+status+(a.stage===2&&a.total?' · '+pct.toFixed(1)+'%':'');
   bar.hidden=a.stage!==2||!a.total;bar.value=pct;
   const elapsed=Math.max(.1,((a.pausedAt||Date.now())-(a.downloadAt||a.uploadAt||a.started)-(+a.pausedMs||0))/1000);
   const bytes=(receive?a.received:a.sent)||0;
   const remaining=a.done&&a.total>a.done?Math.ceil(elapsed*(a.total-a.done)/a.done):0;
   detail.textContent=a.stage===2?[
-   a.total?size(a.done)+' / '+size(a.total):'',
+   a.total?size(a.done)+' / '+size(a.total):a.done?size(a.done):'',
    bytes?(receive?'已下载 ':'已上传 ')+fmt(bytes):'',
    a.reused?'复用 '+fmt(a.reused):'',
    a.legacyReused?'旧版暂存复用 '+fmt(a.legacyReused):'',
    bytes&&!paused?'平均 '+fmt(bytes/elapsed)+'/s':'',
    remaining&&!paused?'约剩 '+Math.floor(remaining/60)+' 分 '+remaining%60+' 秒':''
   ].filter(Boolean).join(' · '):'';
-  tools.hidden=!can;pause.hidden=confirming;back.hidden=!confirming;
+  tools.hidden=!can;stop.hidden=!!a.noCancel;pause.hidden=confirming;back.hidden=!confirming;
   pause.textContent=(paused?'继续':'暂停')+label;
   stop.textContent=(confirming?'确认取消':'取消')+label;
   pause.disabled=stop.disabled=back.disabled=busy||!can;
@@ -437,36 +437,47 @@ function mount(){
   const changed=dev.state==='changed';
   d.append(make('div',changed?'mg-warn':'mg-note',changed?'标记与本机登记不一致，可能复制或移动过。快照已暂停。确认后将为此副本生成新身份。':bound?'本机 ID · '+dev.id:'首次登记会在当前用户目录写入随机 ID 标记，名称和偏好只存于本机主目录。'),name);
   let actions=[],foreground=false;
-  const strip=transferStrip(async(command,a)=>{
+  const rack=make('div','mg-transfer-rack');
+  let revision=0;
+  async function controlJob(command,a){
+   revision++;
    if(a.localControl)return a.localControl(command);
-   if(!session)throw Error('请先解锁仓库');
-   const result=await api('progress',{watch42:true,taskId:a.id,box:session.id,handle:session.handle,shelfControl:command});
-   return result.time?.active;
-  });
-  view.prepend(strip.el);
+   if(!session&&!a.deviceOnly)throw Error('请先解锁仓库');
+   const result=await api('progress',{watch42:true,taskId:a.id,box:session?.id,handle:session?.handle,shelfControl:command});
+   revision++;
+   return result.cloud?.transferTask?.id===a.id?result.cloud.transferTask:result.time?.active;
+  }
+  const strip=transferStrip(controlJob),cloudStrip=transferStrip(controlJob);
+  rack.append(strip.el,cloudStrip.el);
+  view.prepend(rack);
   function renderTransfer(a){
    if(stopped)return;
    const parent=relayModal||view;
-   if(strip.el.parentNode!==parent)parent.prepend(strip.el);
+   if(rack.parentNode!==parent)parent.prepend(rack);
    strip.draw(a);
   }
   function heartbeat(){
    const a=strip.current();
-   return a?.pausedAt&&!a.localControl&&session?{box:session.id,handle:session.handle,keepPause:a.id}:{};
+   const c=cloudStrip.current();
+   if(!a?.pausedAt&&!c?.pausedAt)return {};
+   return {box:session?.id,handle:session?.handle,keepPause:a?.pausedAt&&!a.localControl?a.id:undefined,
+    keepCloud:c?.pausedAt?c.id:undefined,keepUpload:a?.upload,keepExport:a?.exporting};
   }
   async function api(op,body){
-   const task=body.op==='cloudRelay'?({publish:'发布接力',release:'交接设备',pull:'接收接力',resolve:'接收接力',align:'齐羽扩展传输'})[body.cmd]:body.op==='cloudShelf'?({copy:'复制文件',move:'移动文件',detach:'保存副本',preview:'预览文件',scan:'扫描可同步文件',publish:'加密发布，请保持页面打开',plan:'比较资料库',apply:'接收中，请暂停编辑'})[body.cmd]:{cloudRecover:'找回云端历史',cloudApply:'同步中，请暂停编辑',cloudPlan:'比较快照',timeBeaconCreate:'创建快照',timeRollback:'同步回退',storeMove:'迁移并校验',archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
+   const task=body.op==='cloudRelay'?({publish:'发布接力',release:'交接设备',pull:'接收接力',resolve:'接收接力',align:'齐羽扩展传输'})[body.cmd]:body.op==='cloudShelf'?({copy:'复制文件',move:'移动文件',detach:'保存副本',preview:'预览文件',scan:'扫描可同步文件',publish:'加密发布，请保持页面打开',plan:'比较资料库',apply:'接收中，请暂停编辑'})[body.cmd]:{startUpload:'核对导入分块',exportInfo:'核对下载分块',timeExport:'导出历史',cloudRecover:'找回云端历史',cloudApply:'同步中，请暂停编辑',cloudPlan:'比较快照',timeBeaconCreate:'创建快照',timeRollback:'同步回退',storeMove:'迁移并校验',archiveChats:'校验归档',archiveHistory:'提取聊天记录',timeMove:'迁移并校验',timeRestore:'恢复中，请暂停编辑',timeCapture:'记录加密历史',save:'加密并校验',decrypt:'解密并校验',check:'校验备份',import:'校验并导入',export:'准备下载',disk:'导出加密包'}[body.op]||{snapshot:'创建明文快照',verify:'复核快照',fingerprint:'计算指纹'}[op];
    let active=true,poll,success=false,skipped=false;
-   const tracked=r.time42&&['cloudShelf','cloudRecover','cloudRelay','timeCapture','timeRestore','timeMove','cloudPlan','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op);
-   const managed=r.alpha77&&task&&(['cloudRecover','cloudApply','cloudRelay'].includes(body.op)||body.op==='cloudShelf'&&['publish','apply','preview','copy','move','detach'].includes(body.cmd));
+   const tracked=r.time42&&(r.alpha78&&task||['cloudShelf','cloudRecover','cloudRelay','timeCapture','timeRestore','timeMove','cloudPlan','cloudApply','timeRollback','timeBeaconCreate'].includes(body.op));
+   const managed=r.alpha78&&task||r.alpha77&&task&&(['cloudRecover','cloudApply','cloudRelay'].includes(body.op)||body.op==='cloudShelf'&&['publish','apply','preview','copy','move','detach'].includes(body.cmd));
    let pendingPoll=false;
    if(task){
-    foreground=true;show(task);
-    if(op==='vault')poll=setInterval(async()=>{
+    revision++;foreground=true;show(task);
+    if(op==='vault'||r.alpha78)poll=setInterval(async()=>{
      if(pendingPoll)return;
      pendingPoll=true;
      try{
-      const state=await api('progress',{watch42:tracked,...heartbeat()});
+      const rev=revision,state=await api('progress',{watch42:!!tracked,...heartbeat()});
+      if(rev!==revision||!active||stopped)return;
+      if(r.alpha78)cloudStrip.draw(state.cloud?.transferTask);
       if(tracked){
        const a=state.time?.active;
        if(active&&a){
@@ -497,7 +508,7 @@ function mount(){
    if(response.ok&&['export','timeExport'].includes(body.op)){const blob=await response.blob();success=true;return blob;}
    const out=await response.json();if(!response.ok)throw Error(out.error||'请求失败');success=true;skipped=!!out.task42?.skipped;return out;
    }finally{active=false;clearInterval(poll);if(task){
-    foreground=false;
+    revision++;foreground=false;
     if(managed)renderTransfer(null);
     const good=success&&!skipped;show(good?'任务完成':skipped?'部分跳过':'任务失败',1,good?5:6);
    }}
@@ -523,9 +534,9 @@ function mount(){
     else if(a.pausedAt){a.pausedMs+=Date.now()-a.pausedAt;a.pausedAt=0;}
     a.paint();return a;
    };
-   foreground=true;a.paint();
+   revision++;foreground=true;a.paint();
    try{const out=await fn(a);await a.checkpoint();return out;}
-   finally{a.transfer=false;foreground=false;renderTransfer(null);show();}
+   finally{revision++;a.transfer=false;foreground=false;renderTransfer(null);show();}
   }
   // Only verified ciphertext chunks are cached. The first piece (the
   // wrapped archive header) must always come from a newly authorized request.
@@ -533,6 +544,7 @@ function mount(){
   async function export77(archive){
    const {tag,sums,total}=await call('exportInfo',{archive});
    return localTransfer('下载加密包','receive',total,async task=>{
+    task.exporting=true;
     const parts=[],digest=async buf=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),b=>b.toString(16).padStart(2,'0')).join('');
     let db,next=0,failed;
     try{
@@ -749,7 +761,7 @@ function mount(){
     (l?new Date(l.at).toLocaleTimeString()+' · '+summary(l):'暂无保护结果');
    logs.replaceChildren(...t.log.map(e=>note(new Date(e.at).toLocaleTimeString()+' · '+e.event)));
    if(a&&!foreground){
-    show(stages[a.stage],a.stage===2&&a.total?a.done/a.total:null,a.stage,true);autoActive=true;
+    show(a.pausedAt?'传输已暂停':stages[a.stage],a.stage===2&&a.total?a.done/a.total:null,a.stage,true);autoActive=true;
    }else if(!a&&autoActive){autoActive=false;if(!foreground)show();}
    if(!l||l.id===lastId)return;
    const initial=lastId===undefined;lastId=l.id;
@@ -765,11 +777,16 @@ function mount(){
    if(reading){queued=queued||hint;return;}
    reading=true;clearTimeout(watchTimer);let delay=2000;
    try{
-    const {time,cloud}=await api('progress',{watch42:true,hint,...heartbeat()});
+    const rev=revision,{time,cloud}=await api('progress',{watch42:true,hint,...heartbeat()});
+    if(rev!==revision){delay=250;return;}
     if(stopped||!time)return;
+    if(r.alpha78){
+     cloudStrip.draw(cloud?.transferTask);
+     if(cloud?.transferTask?.pausedAt||strip.current()?.pausedAt&&!strip.current().deviceOnly)renew();
+    }
     if(!foreground&&r.alpha77&&!strip.current()?.localControl)renderTransfer(time.active?.transfer?time.active:null);
     renderProgress(time);presentCloud(cloud);
-    delay=time.active||hint||cloud?.active?350:time.running||cloud?.enabled?2200:10000;
+    delay=time.active||hint||cloud?.active||strip.current()?.pausedAt?350:time.running||cloud?.enabled?2200:10000;
    }catch{
     if(!stopped){recentProtection.textContent='保护状态暂不可用，请重新扫描';if(autoActive&&!foreground)show();autoActive=false;}
     delay=12000;
@@ -788,15 +805,16 @@ function mount(){
    }
    hooks.push(()=>clearTimeout(throttle));void monitor();
   }
-  cleanup=()=>{strip.el.remove?.();cleanRelay();if(window.__nest5===exitBridge)delete window.__nest5;stopped=true;clearTimeout(watchTimer);for(const off of hooks)off();clearTimeout(timer);session=null;};
+  cleanup=()=>{rack.remove?.();cleanRelay();if(window.__nest5===exitBridge)delete window.__nest5;stopped=true;clearTimeout(watchTimer);for(const off of hooks)off();clearTimeout(timer);session=null;};
   function renew(){
-   clearTimeout(timer);if(session)timer=setTimeout(locked,session.minutes*60000);
+   clearTimeout(timer);if(session&&!calls)timer=setTimeout(locked,session.minutes*60000);
   }
+  let calls=0;
   const call=async(op,extra={})=>{
-   clearTimeout(timer);
+   calls++;clearTimeout(timer);
    try{return await api('vault',{op,box:session?.id,handle:session?.handle,...extra});}
    catch(e){if(e.message.includes('已锁定'))locked();throw e;}
-   finally{renew();}
+   finally{calls--;renew();}
   };
     // Only counters go to the native exit sheet. Never expose passwords or tokens.
   const cloudHome=sections[6].content,cloudLine=note('云端 · 未连接'),cloudDetail=note(''),cloudRows=make('div');
@@ -806,7 +824,7 @@ function mount(){
   function transferLabel(c){
    const progress=c.total?Math.min(99.9,Math.floor(1000*c.done/c.total)/10)+'% · '+c.done+'/'+c.total:'正在核对云端文件';
    const eta=c.eta?c.eta>=60?Math.ceil(c.eta/60)+' 分钟':c.eta+' 秒':'估算中';
-   const prefix=c.paused?'正在暂停':c.phase==='index'?'索引校验':'上传校验';
+   const prefix=c.transferTask?.pausedAt?'本次上传已暂停':c.paused?'正在暂停':c.phase==='index'?'索引校验':'上传校验';
    return prefix+' · '+progress+(c.reused?' · 已复用 '+c.reused+' 块':'')+
     (c.phase==='transfer'&&c.rate?' · '+fmt(c.rate)+'/秒 · 剩余约 '+eta:'');
   }
@@ -822,6 +840,7 @@ function mount(){
    }
    const prev=drive;drive={...drive,...c,active:!!c.active,error:c.error||'',enabled:!!c.enabled};
    if(holdBtn){
+    if(r.alpha78)holdBtn.textContent='暂停云备份队列';
     holdBtn.hidden=!c.enabled||!!c.paused||c.phase==='index'&&c.active;
     if(cancelBtn)cancelBtn.hidden=!c.enabled||c.cancelled||(!c.active&&!c.paused)||c.active&&c.phase==='index';
     resumeBtn.hidden=!c.enabled||!c.paused||!!c.active;
@@ -833,7 +852,7 @@ function mount(){
    cloudLine.textContent='Google Drive · '+msg;cloudDetail.textContent=msg;
    cloudLine.className=cloudDetail.className=c.error||c.pending?'mg-warn':'mg-note';
    if(!foreground&&c.active){
-    show('上传云端',c.total?c.done/c.total:null,2,true);cloudBusy=true;
+    show(c.transferTask?.pausedAt?'云端已暂停':'上传云端',c.total?c.done/c.total:null,2,true);cloudBusy=true;
    }else if(!foreground&&(cloudBusy||c.at&&prev.at&&prev.at!==c.at||c.error&&c.error!==prev.error)){
     cloudBusy=false;
     if(c.enabled&&!c.paused){
@@ -876,6 +895,7 @@ function mount(){
        await pause5(600);checkSession();
        const {cloud:c}=await api('progress',{watch42:true});presentCloud(c);
        if(!c?.enabled||c.paused||c.error)throw Error('尚未确认云端备份');
+       if(c.transferTask?.pausedAt){n--;continue;}
        if(!c.active&&!c.pending&&c.at)break;
        if(n===959||!c.active&&c.pending)throw Error('仍有待上传的变化');
       }
@@ -1146,13 +1166,14 @@ function mount(){
    return document.querySelector('.edit_textarea')||document.querySelector('#mes_stop')?.getClientRects().length||document.querySelector('#send_textarea')?.value;
   }
   function relayLock(text,buttons=[]){
-   if(!text){relayModal?.remove();relayModal=null;return;}
+   if(!text){relayModal?.remove();relayModal=null;renderTransfer(strip.current());return;}
    if(!relayModal){
     relayModal=make('dialog','mg-relay-lock');
     relayModal.addEventListener('cancel',e=>e.preventDefault());
     document.body.append(relayModal);relayModal.showModal();
    }
    relayModal.replaceChildren(make('h3','','迁徙 · 接力'),note(text));
+   renderTransfer(strip.current());
    for(const [label,fn] of buttons){
     const btn=control(label,async()=>{btn.disabled=true;try{await fn();}catch(e){notify(e.message,'error');}finally{btn.disabled=false;}},'mg-wide');
     relayModal.append(btn);
@@ -1662,7 +1683,7 @@ function mount(){
     action74(tools,'创建多级文件夹','folder',()=>({folder:folder.value}));
     button(tools,'锁定并关闭',async()=>{await api74('lock');clearShelf();await refreshList();});
     action74(detail,'请求来源设备重新上传','request',{});
-    const workspace=make('div');
+    const workspace=make('div','mg-scope-picker');
     button(detail,'扫描本机 · 选择发布和接收范围',async()=>{
      const scan=await api74('scan');workspace.replaceChildren();configure(scan);
     });
@@ -1715,23 +1736,32 @@ function mount(){
     function configure(scan){
      const ui=new Map(),defaults=['characters','chats','groups','group chats','worlds','User Avatars','OpenAI Settings','KoboldAI Settings','NovelAI Settings','TextGen Settings','QuickReplies','context','instruct','sysprompt','reasoning','@personas','@preset','@world'];
      workspace.append(note('接收只处理与来源发布范围的交集，默认选择常用聊天数据。已勾选且来源为空的目录会清空电脑对应范围。分类只用于整理，不改变酒馆原路径。'));
-     const quick=make('div','mg-quick');workspace.append(quick);
+     const quick=make('div','mg-quick');
+     quick.setAttribute('role','group');quick.setAttribute('aria-label','批量选择范围和接收策略');
+     workspace.append(quick);
      for(const key of scan.keys){
       const local=scan.files.filter(f=>f.rel.split('/')[0]===key),remote=x.files.filter(f=>!f.trash&&f.rel.split('/')[0]===key);
       if(local.some(f=>f.error)){workspace.append(note(friendly(key)+' · 扫描失败，已排除，请检查格式或链接'));continue;}
       const saved=(x.local||x.rules).find(v=>v.key===key);
       const g=group(friendly(key),false,workspace),policy=make('span','mg-policy'),counts=make('span','mg-counts');
       for(const text of ['本机 '+local.length+' 项',fmt(local.reduce((n,f)=>n+f.size,0)),'云端 '+remote.length+' 项'])counts.append(make('span','',text));
-      g.firstChild.append(policy,counts);
+      g.firstChild.className='mg-module';
+      g.firstChild.textContent='';
+      g.firstChild.append(make('span','mg-module-title',friendly(key)),policy,counts);
       const mode=select5(g,[['off','不参与'],['all','全部，包含新增'],['only','仅同步勾选项'],['except','排除勾选项，包含新增']]);
       mode.value=saved?.mode||(!x.local&&!x.rules.length&&local.length&&defaults.includes(key)?'all':'off');
       const accept=select5(g,[['ask','接收前确认'],['auto','自动接收无冲突变化'],['off','不接收，仅发布']]);
       accept.value=saved?.accept||'ask';
+      mode.setAttribute('aria-label',friendly(key)+' · 同步范围');
+      accept.setAttribute('aria-label',friendly(key)+' · 接收策略');
       const paths=new Set(saved?.paths||[]);
       const value={mode,accept,paths,autoDelete:!!saved?.autoDelete};ui.set(key,value);
       g.append(switchRow('增量同步时自动接收删除',value.autoDelete,v=>value.autoDelete=v));
-      const caption=()=>{policy.textContent=mode.selectedOptions[0].textContent;};
-      mode.onchange=caption;caption();
+      const caption=()=>{
+       policy.textContent=mode.selectedOptions[0].textContent;
+       if(mode.value!=='off')policy.textContent+=' · '+accept.selectedOptions[0].textContent;
+      };
+      mode.onchange=accept.onchange=caption;caption();
       const options=new Set(paths);
       for(const {rel} of [...local,...remote]){
        for(let i=rel.indexOf('/',key.length+1);i>0;i=rel.indexOf('/',i+1))options.add(rel.slice(0,i+1));
@@ -2273,6 +2303,7 @@ function mount(){
    const saved=new Map(chunks.map(x=>[x.offset,x.sha]));
    try{
     await localTransfer('导入加密包','send',f.size,async task=>{
+     task.upload=upload;
      let next=0,failed;
      async function send(){
       try{
